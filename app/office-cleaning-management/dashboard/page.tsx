@@ -17,6 +17,8 @@ import {
   ClipboardList,
   Sparkles,
   ChevronRight,
+  Search,
+  Filter,
 } from "lucide-react";
 
 import { getCurrentOfficeCleaningAdmin } from "@/lib/office-cleaning-admin-current";
@@ -78,7 +80,7 @@ export default async function OfficeCleaningDashboardPage() {
     <main className="flex min-h-screen bg-[#EDF4F8] text-[#173451]">
 
       {/* SIDEBAR */}
-      <aside className="hidden w-[255px] shrink-0 flex-col bg-[#173451] text-white lg:flex">
+      <aside className="hidden w-[260px] shrink-0 flex-col bg-[#173451] text-white lg:flex">
 
         <div className="flex h-[88px] items-center gap-3 border-b border-white/10 px-5">
           <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-white p-1">
@@ -93,36 +95,36 @@ export default async function OfficeCleaningDashboardPage() {
           </div>
 
           <div>
-            <h1 className="text-[18px] font-black tracking-tight">
+            <h1 className="text-[19px] font-black tracking-tight">
               PureSpace
             </h1>
-            <p className="mt-0.5 text-[9px] font-bold uppercase tracking-[2px] text-[#7DD5D0]">
+            <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[2px] text-[#7DD5D0]">
               Office Cleaning
             </p>
           </div>
         </div>
 
         <div className="px-5 pb-3 pt-7">
-          <p className="text-[10px] font-bold uppercase tracking-[2px] text-[#91AFC2]">
+          <p className="text-[11px] font-bold uppercase tracking-[2px] text-[#91AFC2]">
             Workspace
           </p>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3">
+        <nav className="flex-1 space-y-1.5 px-3">
           {navigation.map((item) => {
             const Icon = item.icon;
 
             return (
               <div
                 key={item.label}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-[12px] font-semibold transition ${
+                className={`flex items-center gap-3 rounded-xl px-4 py-3.5 text-[13px] font-semibold transition ${
                   item.active
                     ? "border border-[#65C8C2]/20 bg-[#2A5470] text-white shadow-sm"
                     : "text-[#C0D2DF]"
                 }`}
               >
                 <Icon
-                  className={`h-[17px] w-[17px] ${
+                  className={`h-[18px] w-[18px] ${
                     item.active ? "text-[#79D5CF]" : "text-[#A7C0D1]"
                   }`}
                 />
@@ -139,11 +141,11 @@ export default async function OfficeCleaningDashboardPage() {
         <div className="mx-4 mb-3 rounded-xl border border-white/10 bg-white/[0.06] p-4">
           <div className="mb-2 flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[#79D5CF]" />
-            <span className="text-[11px] font-bold text-white">
+            <span className="text-[12px] font-bold text-white">
               Secure workspace
             </span>
           </div>
-          <p className="text-[10px] leading-5 text-[#B0C5D4]">
+          <p className="text-[11px] leading-5 text-[#B0C5D4]">
             Independent Office Cleaning administration.
           </p>
         </div>
@@ -152,7 +154,7 @@ export default async function OfficeCleaningDashboardPage() {
           <LogoutButton />
         </div>
 
-        <div className="px-5 pb-5 text-[9px] font-medium tracking-wider text-[#88A8BB]">
+        <div className="px-5 pb-5 text-[10px] font-medium tracking-wider text-[#88A8BB]">
           PURESPACE · OFFICE DIVISION
         </div>
       </aside>
@@ -161,7 +163,7 @@ export default async function OfficeCleaningDashboardPage() {
       <section className="min-w-0 flex-1">
 
         {/* TOPBAR */}
-        <header className="flex min-h-[82px] items-center justify-between border-b border-[#DDE9F0] bg-white/90 px-5 sm:px-8 lg:px-9">
+        <header className="flex min-h-[84px] items-center justify-between border-b border-[#DDE9F0] bg-white/90 px-5 sm:px-8 lg:px-9">
 
           <div className="flex items-center gap-3 lg:hidden">
             <div className="h-10 w-10 overflow-hidden rounded-lg">
@@ -174,28 +176,28 @@ export default async function OfficeCleaningDashboardPage() {
               />
             </div>
             <div>
-              <p className="text-[16px] font-black">PureSpace</p>
-              <p className="text-[9px] font-bold uppercase tracking-wider text-[#269E9C]">
+              <p className="text-[17px] font-black">PureSpace</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#269E9C]">
                 Office Cleaning
               </p>
             </div>
           </div>
 
           <div className="hidden lg:block">
-            <p className="text-[11px] font-medium text-[#8499AA]">
+            <p className="text-[12px] font-medium text-[#8499AA]">
               Office Cleaning / Dashboard
             </p>
-            <h2 className="mt-1 text-[17px] font-bold text-[#173451]">
+            <h2 className="mt-1 text-[18px] font-bold text-[#173451]">
               Management Workspace
             </h2>
           </div>
 
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
-              <p className="text-[13px] font-bold text-[#173451]">
+              <p className="text-[14px] font-bold text-[#173451]">
                 {admin.fullName}
               </p>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#299F9B]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#299F9B]">
                 {admin.role}
               </p>
             </div>
@@ -207,7 +209,7 @@ export default async function OfficeCleaningDashboardPage() {
         </header>
 
         {/* DASHBOARD BODY */}
-        <div className="mx-auto max-w-[1500px] px-5 py-8 sm:px-8 lg:px-9 lg:py-9">
+        <div className="mx-auto max-w-[1600px] px-5 py-8 sm:px-8 lg:px-10 lg:py-9">
 
           {/* WELCOME */}
           <div className="mb-8 flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
@@ -215,30 +217,30 @@ export default async function OfficeCleaningDashboardPage() {
             <div>
               <div className="mb-2 flex items-center gap-2">
                 <span className="h-1.5 w-5 rounded-full bg-[#2EAAA5]" />
-                <p className="text-[10px] font-bold uppercase tracking-[2px] text-[#268F9C]">
+                <p className="text-[11px] font-bold uppercase tracking-[2px] text-[#268F9C]">
                   Overview
                 </p>
               </div>
 
-              <h1 className="text-[25px] font-black tracking-tight text-[#173451] sm:text-[28px]">
+              <h1 className="text-[27px] font-black tracking-tight text-[#173451] sm:text-[30px]">
                 Welcome back, {admin.fullName}
               </h1>
 
-              <p className="mt-2 max-w-2xl text-[13px] leading-6 text-[#71899C]">
+              <p className="mt-2 max-w-2xl text-[14px] leading-6 text-[#71899C]">
                 Manage your clients, cleaning team and daily operations
                 from one centralized workspace.
               </p>
             </div>
 
             <div className="flex w-fit items-center gap-3 rounded-xl border border-[#D5E9ED] bg-white px-4 py-3 shadow-sm">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E8F5F5] text-[#299F9B]">
-                <BriefcaseBusiness className="h-[17px] w-[17px]" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#E8F5F5] text-[#299F9B]">
+                <BriefcaseBusiness className="h-[18px] w-[18px]" />
               </div>
               <div>
-                <p className="text-[11px] font-bold text-[#294A63]">
+                <p className="text-[12px] font-bold text-[#294A63]">
                   Office Cleaning Division
                 </p>
-                <p className="mt-0.5 text-[10px] text-[#8CA1B1]">
+                <p className="mt-0.5 text-[11px] text-[#8CA1B1]">
                   Management portal
                 </p>
               </div>
@@ -257,24 +259,24 @@ export default async function OfficeCleaningDashboardPage() {
                 >
                   <div className="flex items-center justify-between">
                     <div
-                      className="flex h-10 w-10 items-center justify-center rounded-xl"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl"
                       style={{ backgroundColor: card.background, color: card.color }}
                     >
-                      <Icon className="h-[19px] w-[19px]" />
+                      <Icon className="h-5 w-5" />
                     </div>
 
                     <ArrowUpRight className="h-4 w-4 text-[#A9BBC8]" />
                   </div>
 
-                  <p className="mt-5 text-[12px] font-semibold text-[#6E879A]">
+                  <p className="mt-5 text-[13px] font-semibold text-[#6E879A]">
                     {card.title}
                   </p>
 
-                  <p className="mt-1 text-[27px] font-black tracking-tight text-[#173451]">
+                  <p className="mt-1 text-[29px] font-black tracking-tight text-[#173451]">
                     {card.value}
                   </p>
 
-                  <p className="mt-1 text-[10px] text-[#9AABB9]">
+                  <p className="mt-1 text-[11px] text-[#9AABB9]">
                     {card.description}
                   </p>
 
@@ -287,91 +289,150 @@ export default async function OfficeCleaningDashboardPage() {
             })}
           </div>
 
-          {/* OPERATIONS AND PROFILE */}
-          <div className="mt-7 grid grid-cols-1 gap-5 xl:grid-cols-3">
+          {/* OPERATIONS TABLE - FULL WIDTH */}
+          <section className="mt-8 overflow-hidden rounded-2xl border border-[#DCE8EF] bg-white shadow-[0_5px_22px_rgba(31,75,103,0.05)]">
 
-            <div className="rounded-2xl border border-[#DCE8EF] bg-white p-6 xl:col-span-2">
+            <div className="flex flex-col justify-between gap-4 border-b border-[#E5EDF2] px-6 py-5 sm:flex-row sm:items-center lg:px-7">
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-[15px] font-bold text-[#173451]">
-                    Operations Overview
-                  </h3>
-                  <p className="mt-1 text-[11px] text-[#8BA0B0]">
-                    Your daily management activity
-                  </p>
-                </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E6F4F3] text-[#269F9D]">
+                    <ClipboardList className="h-[19px] w-[19px]" />
+                  </div>
 
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF4FA] text-[#398FC5]">
-                  <ClipboardList className="h-[18px] w-[18px]" />
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[#173451]">
+                      Operations Overview
+                    </h3>
+                    <p className="mt-1 text-[12px] text-[#8BA0B0]">
+                      Manage and monitor your office cleaning services
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-5 flex min-h-[190px] flex-col items-center justify-center rounded-xl border border-dashed border-[#D5E6ED] bg-[#F7FBFD] px-5 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E4F3F4] text-[#269F9D]">
-                  <LayoutDashboard className="h-5 w-5" />
-                </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled
+                  className="flex cursor-not-allowed items-center gap-2 rounded-lg border border-[#DCE8EF] bg-[#F8FBFD] px-3 py-2 text-[12px] font-semibold text-[#8BA0B0] opacity-80"
+                >
+                  <Filter className="h-4 w-4" />
+                  Filter
+                </button>
 
-                <p className="text-[13px] font-bold text-[#36556D]">
-                  Your operations will appear here
-                </p>
-
-                <p className="mt-2 max-w-sm text-[11px] leading-5 text-[#8B9FAF]">
-                  Your clients, properties, team members and cleaning
-                  schedules will be displayed here as the modules
-                  become available.
-                </p>
+                <button
+                  type="button"
+                  disabled
+                  className="flex cursor-not-allowed items-center gap-2 rounded-lg border border-[#DCE8EF] bg-[#F8FBFD] px-3 py-2 text-[12px] font-semibold text-[#8BA0B0] opacity-80"
+                >
+                  <Search className="h-4 w-4" />
+                  Search
+                </button>
               </div>
             </div>
 
-            {/* ADMIN PROFILE */}
-            <div className="rounded-2xl border border-[#DCE8EF] bg-white p-6">
+            {/* TABLE */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px] text-left">
+                <thead>
+                  <tr className="bg-[#F2F8FB] text-[11px] font-bold uppercase tracking-wider text-[#718A9D]">
+                    <th className="px-6 py-4">Client / Company</th>
+                    <th className="px-6 py-4">Service</th>
+                    <th className="px-6 py-4">Scheduled Date</th>
+                    <th className="px-6 py-4">Assigned Team</th>
+                    <th className="px-6 py-4">Status</th>
+                  </tr>
+                </thead>
 
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E6F4F3] text-[#269F9D]">
-                  <Settings className="h-[17px] w-[17px]" />
+                <tbody>
+                  <tr>
+                    <td colSpan={5} className="px-6 py-16 text-center">
+                      <div className="mx-auto flex max-w-md flex-col items-center">
+                        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF4FA] text-[#398FC5]">
+                          <CalendarDays className="h-7 w-7" />
+                        </div>
+
+                        <p className="text-[14px] font-bold text-[#36536B]">
+                          No cleaning services to display yet
+                        </p>
+
+                        <p className="mt-2 text-[12px] leading-6 text-[#8B9FAF]">
+                          Once clients and cleaning schedules are registered,
+                          their services, assigned teams and statuses will
+                          appear in this table.
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col justify-between gap-2 border-t border-[#E5EDF2] bg-[#FAFCFD] px-6 py-4 sm:flex-row sm:items-center">
+              <p className="text-[11px] text-[#91A5B3]">
+                Operational records will appear here when available.
+              </p>
+              <p className="text-[11px] font-semibold text-[#8CA1B1]">
+                Office Cleaning Management
+              </p>
+            </div>
+          </section>
+
+          {/* ADMIN PROFILE */}
+          <section className="mt-6 rounded-2xl border border-[#DCE8EF] bg-white p-6 shadow-[0_4px_16px_rgba(31,75,103,0.035)]">
+
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F4F3] text-[#269F9D]">
+                  <Settings className="h-5 w-5" />
                 </div>
-                <h3 className="text-[14px] font-bold text-[#173451]">
-                  Workspace Access
-                </h3>
+
+                <div>
+                  <h3 className="text-[15px] font-bold text-[#173451]">
+                    Workspace Access
+                  </h3>
+                  <p className="mt-1 text-[12px] text-[#8BA0B0]">
+                    Administrator account information
+                  </p>
+                </div>
               </div>
 
-              <div className="mt-5 rounded-xl border border-[#E2EDF2] bg-[#F5FAFC] p-4">
+              <div className="flex flex-wrap items-center gap-5 rounded-xl bg-[#F5FAFC] px-5 py-3">
 
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#3297C9] shadow-sm">
-                    <ShieldCheck className="h-5 w-5" />
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-bold text-[#29475F]">
-                      {admin.fullName}
-                    </p>
-                    <p className="truncate text-[10px] text-[#8299AA]">
-                      {admin.email}
-                    </p>
-                  </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#91A5B3]">
+                    Account
+                  </p>
+                  <p className="mt-1 text-[12px] font-bold text-[#29475F]">
+                    {admin.fullName}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#8299AA]">
+                    {admin.email}
+                  </p>
                 </div>
 
-                <div className="my-4 h-px bg-[#DFEAF0]" />
+                <div className="hidden h-9 w-px bg-[#DFEAF0] sm:block" />
 
-                <p className="text-[9px] font-bold uppercase tracking-wider text-[#91A5B3]">
-                  Access role
-                </p>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#91A5B3]">
+                    Access role
+                  </p>
+                  <p className="mt-1 text-[12px] font-bold capitalize text-[#278F96]">
+                    {admin.role}
+                  </p>
+                </div>
 
-                <p className="mt-1 text-[13px] font-bold capitalize text-[#278F96]">
-                  {admin.role}
-                </p>
-
-                <div className="mt-4 flex items-center gap-2 rounded-lg bg-[#E7F5EF] px-3 py-2">
+                <div className="flex items-center gap-2 rounded-lg bg-[#E7F5EF] px-3 py-2">
                   <span className="h-2 w-2 rounded-full bg-[#45AD83]" />
-                  <span className="text-[10px] font-semibold text-[#43896D]">
+                  <span className="text-[11px] font-semibold text-[#43896D]">
                     Verified administrator
                   </span>
                 </div>
               </div>
             </div>
-          </div>
+          </section>
 
           {/* MODULES */}
           <div className="mt-8">
@@ -379,12 +440,12 @@ export default async function OfficeCleaningDashboardPage() {
             <div className="mb-4">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#2AA6A1]" />
-                <h3 className="text-[14px] font-bold text-[#173451]">
+                <h3 className="text-[15px] font-bold text-[#173451]">
                   Management Modules
                 </h3>
               </div>
 
-              <p className="mt-1 text-[11px] text-[#8399AA]">
+              <p className="mt-1 text-[12px] text-[#8399AA]">
                 Your operational tools in one place.
               </p>
             </div>
@@ -405,17 +466,17 @@ export default async function OfficeCleaningDashboardPage() {
                     className="flex items-center gap-3 rounded-xl border border-[#DCE8EF] bg-white p-4 transition hover:border-[#9ED5D5] hover:shadow-sm"
                   >
                     <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
                       style={{ backgroundColor: item.bg, color: item.color }}
                     >
-                      <Icon className="h-[19px] w-[19px]" />
+                      <Icon className="h-5 w-5" />
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] font-bold text-[#36536B]">
+                      <p className="text-[12px] font-bold text-[#36536B]">
                         {item.label}
                       </p>
-                      <p className="mt-1 text-[10px] text-[#91A5B3]">
+                      <p className="mt-1 text-[11px] text-[#91A5B3]">
                         Module in development
                       </p>
                     </div>
@@ -428,7 +489,7 @@ export default async function OfficeCleaningDashboardPage() {
           </div>
 
           {/* FOOTER */}
-          <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-[#DCE8EF] pt-5 text-[9px] font-medium tracking-wider text-[#91A5B3] sm:flex-row">
+          <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-[#DCE8EF] pt-5 text-[10px] font-medium tracking-wider text-[#91A5B3] sm:flex-row">
             <span>PURESPACE OFFICE CLEANING</span>
             <span>MANAGEMENT WORKSPACE</span>
           </footer>
