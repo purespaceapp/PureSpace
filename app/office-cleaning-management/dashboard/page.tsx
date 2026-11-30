@@ -1,5 +1,6 @@
 
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   LayoutDashboard,
@@ -24,9 +25,12 @@ import {
 import { getCurrentOfficeCleaningAdmin } from "@/lib/office-cleaning-admin-current";
 import LogoutButton from "./LogoutButton";
 
+const CLIENTS_URL =
+  "/office-cleaning-management/dashboard/clients";
+
 const navigation = [
-  { label: "Dashboard", icon: LayoutDashboard, active: true },
-  { label: "Clients & Properties", icon: Building2 },
+  { label: "Dashboard", icon: LayoutDashboard, href: "/office-cleaning-management/dashboard", active: true },
+  { label: "Clients & Properties", icon: Building2, href: CLIENTS_URL },
   { label: "Cleaning Team", icon: Users },
   { label: "Schedules & Tasks", icon: CalendarDays },
   { label: "Inventory", icon: Package },
@@ -69,6 +73,13 @@ const overviewCards = [
   },
 ];
 
+const modules = [
+  { label: "Clients & Properties", icon: Building2, color: "#398FC5", bg: "#EAF4FA", href: CLIENTS_URL },
+  { label: "Cleaning Team", icon: Users, color: "#269F9D", bg: "#E6F5F3" },
+  { label: "Schedules & Tasks", icon: CalendarDays, color: "#648DC2", bg: "#EDF2FA" },
+  { label: "Inventory & Supplies", icon: Package, color: "#299F91", bg: "#E8F5F1" },
+];
+
 export default async function OfficeCleaningDashboardPage() {
   const admin = await getCurrentOfficeCleaningAdmin();
 
@@ -78,10 +89,8 @@ export default async function OfficeCleaningDashboardPage() {
 
   return (
     <main className="flex min-h-screen bg-[#EDF4F8] text-[#173451]">
-
       {/* SIDEBAR */}
       <aside className="hidden w-[260px] shrink-0 flex-col bg-[#173451] text-white lg:flex">
-
         <div className="flex h-[88px] items-center gap-3 border-b border-white/10 px-5">
           <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-white p-1">
             <Image
@@ -114,25 +123,42 @@ export default async function OfficeCleaningDashboardPage() {
           {navigation.map((item) => {
             const Icon = item.icon;
 
-            return (
-              <div
-                key={item.label}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3.5 text-[13px] font-semibold transition ${
-                  item.active
-                    ? "border border-[#65C8C2]/20 bg-[#2A5470] text-white shadow-sm"
-                    : "text-[#C0D2DF]"
-                }`}
-              >
+            const linkClass = `flex items-center gap-3 rounded-xl px-4 py-3.5 text-[13px] font-semibold transition ${
+              item.active
+                ? "border border-[#65C8C2]/20 bg-[#2A5470] text-white shadow-sm"
+                : "text-[#C0D2DF] hover:bg-white/10 hover:text-white"
+            }`;
+
+            const content = (
+              <>
                 <Icon
                   className={`h-[18px] w-[18px] ${
-                    item.active ? "text-[#79D5CF]" : "text-[#A7C0D1]"
+                    item.active
+                      ? "text-[#79D5CF]"
+                      : "text-[#A7C0D1]"
                   }`}
                 />
                 {item.label}
-
                 {item.active && (
                   <span className="ml-auto h-2 w-2 rounded-full bg-[#79D5CF]" />
                 )}
+              </>
+            );
+
+            return item.href ? (
+              <Link
+                key={item.label}
+                href={item.href}
+                className={linkClass}
+              >
+                {content}
+              </Link>
+            ) : (
+              <div
+                key={item.label}
+                className="flex cursor-default items-center gap-3 rounded-xl px-4 py-3.5 text-[13px] font-semibold text-[#C0D2DF]"
+              >
+                {content}
               </div>
             );
           })}
@@ -161,10 +187,8 @@ export default async function OfficeCleaningDashboardPage() {
 
       {/* MAIN CONTENT */}
       <section className="min-w-0 flex-1">
-
         {/* TOPBAR */}
         <header className="flex min-h-[84px] items-center justify-between border-b border-[#DDE9F0] bg-white/90 px-5 sm:px-8 lg:px-9">
-
           <div className="flex items-center gap-3 lg:hidden">
             <div className="h-10 w-10 overflow-hidden rounded-lg">
               <Image
@@ -210,10 +234,8 @@ export default async function OfficeCleaningDashboardPage() {
 
         {/* DASHBOARD BODY */}
         <div className="mx-auto max-w-[1600px] px-5 py-8 sm:px-8 lg:px-10 lg:py-9">
-
           {/* WELCOME */}
           <div className="mb-8 flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
-
             <div>
               <div className="mb-2 flex items-center gap-2">
                 <span className="h-1.5 w-5 rounded-full bg-[#2EAAA5]" />
@@ -260,11 +282,13 @@ export default async function OfficeCleaningDashboardPage() {
                   <div className="flex items-center justify-between">
                     <div
                       className="flex h-11 w-11 items-center justify-center rounded-xl"
-                      style={{ backgroundColor: card.background, color: card.color }}
+                      style={{
+                        backgroundColor: card.background,
+                        color: card.color,
+                      }}
                     >
                       <Icon className="h-5 w-5" />
                     </div>
-
                     <ArrowUpRight className="h-4 w-4 text-[#A9BBC8]" />
                   </div>
 
@@ -289,11 +313,9 @@ export default async function OfficeCleaningDashboardPage() {
             })}
           </div>
 
-          {/* OPERATIONS TABLE - FULL WIDTH */}
+          {/* OPERATIONS TABLE */}
           <section className="mt-8 overflow-hidden rounded-2xl border border-[#DCE8EF] bg-white shadow-[0_5px_22px_rgba(31,75,103,0.05)]">
-
             <div className="flex flex-col justify-between gap-4 border-b border-[#E5EDF2] px-6 py-5 sm:flex-row sm:items-center lg:px-7">
-
               <div>
                 <div className="flex items-center gap-2">
                   <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E6F4F3] text-[#269F9D]">
@@ -332,7 +354,6 @@ export default async function OfficeCleaningDashboardPage() {
               </div>
             </div>
 
-            {/* TABLE */}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[700px] text-left">
                 <thead>
@@ -381,9 +402,7 @@ export default async function OfficeCleaningDashboardPage() {
 
           {/* ADMIN PROFILE */}
           <section className="mt-6 rounded-2xl border border-[#DCE8EF] bg-white p-6 shadow-[0_4px_16px_rgba(31,75,103,0.035)]">
-
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F4F3] text-[#269F9D]">
                   <Settings className="h-5 w-5" />
@@ -400,7 +419,6 @@ export default async function OfficeCleaningDashboardPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-5 rounded-xl bg-[#F5FAFC] px-5 py-3">
-
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[#91A5B3]">
                     Account
@@ -434,9 +452,8 @@ export default async function OfficeCleaningDashboardPage() {
             </div>
           </section>
 
-          {/* MODULES */}
+          {/* MANAGEMENT MODULES */}
           <div className="mt-8">
-
             <div className="mb-4">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#2AA6A1]" />
@@ -451,23 +468,17 @@ export default async function OfficeCleaningDashboardPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-
-              {[
-                { label: "Clients & Properties", icon: Building2, color: "#398FC5", bg: "#EAF4FA" },
-                { label: "Cleaning Team", icon: Users, color: "#269F9D", bg: "#E6F5F3" },
-                { label: "Schedules & Tasks", icon: CalendarDays, color: "#648DC2", bg: "#EDF2FA" },
-                { label: "Inventory & Supplies", icon: Package, color: "#299F91", bg: "#E8F5F1" },
-              ].map((item) => {
+              {modules.map((item) => {
                 const Icon = item.icon;
 
-                return (
-                  <div
-                    key={item.label}
-                    className="flex items-center gap-3 rounded-xl border border-[#DCE8EF] bg-white p-4 transition hover:border-[#9ED5D5] hover:shadow-sm"
-                  >
+                const content = (
+                  <>
                     <div
                       className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-                      style={{ backgroundColor: item.bg, color: item.color }}
+                      style={{
+                        backgroundColor: item.bg,
+                        color: item.color,
+                      }}
                     >
                       <Icon className="h-5 w-5" />
                     </div>
@@ -477,11 +488,30 @@ export default async function OfficeCleaningDashboardPage() {
                         {item.label}
                       </p>
                       <p className="mt-1 text-[11px] text-[#91A5B3]">
-                        Module in development
+                        {item.href
+                          ? "Open management module"
+                          : "Module in development"}
                       </p>
                     </div>
 
                     <ChevronRight className="h-4 w-4 text-[#A5B8C4]" />
+                  </>
+                );
+
+                return item.href ? (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className="flex items-center gap-3 rounded-xl border border-[#DCE8EF] bg-white p-4 transition hover:border-[#9ED5D5] hover:shadow-sm"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div
+                    key={item.label}
+                    className="flex cursor-default items-center gap-3 rounded-xl border border-[#DCE8EF] bg-white p-4"
+                  >
+                    {content}
                   </div>
                 );
               })}
@@ -493,7 +523,6 @@ export default async function OfficeCleaningDashboardPage() {
             <span>PURESPACE OFFICE CLEANING</span>
             <span>MANAGEMENT WORKSPACE</span>
           </footer>
-
         </div>
       </section>
     </main>
