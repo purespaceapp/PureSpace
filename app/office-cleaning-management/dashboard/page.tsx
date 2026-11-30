@@ -28,10 +28,26 @@ import LogoutButton from "./LogoutButton";
 const CLIENTS_URL =
   "/office-cleaning-management/dashboard/clients";
 
+const CLEANING_TEAM_URL =
+  "/office-cleaning-management/dashboard/cleaning-team";
+
 const navigation = [
-  { label: "Dashboard", icon: LayoutDashboard, href: "/office-cleaning-management/dashboard", active: true },
-  { label: "Clients & Properties", icon: Building2, href: CLIENTS_URL },
-  { label: "Cleaning Team", icon: Users },
+  {
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    href: "/office-cleaning-management/dashboard",
+    active: true,
+  },
+  {
+    label: "Clients & Properties",
+    icon: Building2,
+    href: CLIENTS_URL,
+  },
+  {
+    label: "Cleaning Team",
+    icon: Users,
+    href: CLEANING_TEAM_URL,
+  },
   { label: "Schedules & Tasks", icon: CalendarDays },
   { label: "Inventory", icon: Package },
   { label: "Invoices", icon: FileText },
@@ -74,10 +90,32 @@ const overviewCards = [
 ];
 
 const modules = [
-  { label: "Clients & Properties", icon: Building2, color: "#398FC5", bg: "#EAF4FA", href: CLIENTS_URL },
-  { label: "Cleaning Team", icon: Users, color: "#269F9D", bg: "#E6F5F3" },
-  { label: "Schedules & Tasks", icon: CalendarDays, color: "#648DC2", bg: "#EDF2FA" },
-  { label: "Inventory & Supplies", icon: Package, color: "#299F91", bg: "#E8F5F1" },
+  {
+    label: "Clients & Properties",
+    icon: Building2,
+    color: "#398FC5",
+    bg: "#EAF4FA",
+    href: CLIENTS_URL,
+  },
+  {
+    label: "Cleaning Team",
+    icon: Users,
+    color: "#269F9D",
+    bg: "#E6F5F3",
+    href: CLEANING_TEAM_URL,
+  },
+  {
+    label: "Schedules & Tasks",
+    icon: CalendarDays,
+    color: "#648DC2",
+    bg: "#EDF2FA",
+  },
+  {
+    label: "Inventory & Supplies",
+    icon: Package,
+    color: "#299F91",
+    bg: "#E8F5F1",
+  },
 ];
 
 export default async function OfficeCleaningDashboardPage() {
