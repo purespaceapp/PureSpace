@@ -53,19 +53,38 @@ export async function generateInvoicesForPeriod({
   for (const property of properties ?? []) {
     if (!property.owner_id) continue;
 
-    const { data: existingInvoice, error: existingError } = await supabaseAdmin
-      .from("invoices")
-      .select("*")
-      .eq("property_id", property.id)
-      .eq("period_start", start)
-      .eq("period_end", end)
-      .maybeSingle();
+    const { data: existingInvoice, error: existingError } =
+      await supabaseAdmin
+        .from("invoices")
+        .select("*")
+        .eq("property_id", property.id)
+        .eq("period_start", start)
+        .eq("period_end", end)
+        .maybeSingle();
 
     if (existingError) throw existingError;
 
+    // IMPORTANT:
+    // Existing invoices are immutable.
+    // Never refresh, delete, or replace their saved items.
+    if (existingInvoice) {
+      generated.push(existingInvoice as GeneratedInvoice);
+      continue;
+    }
+
     const { data: schedules, error: schedulesError } = await supabaseAdmin
       .from("schedule")
-      .select("id, cleaning_date, company_charge, notes")
+      .select(`
+        id,
+        cleaning_date,
+        company_charge,
+        notes,
+        service_type,
+        billing_type,
+        cleaner_count,
+        hours_worked,
+        hourly_rate
+      `)
       .eq("property_id", property.id)
       .eq("status", "Completed")
       .gte("cleaning_date", start)
@@ -85,11 +104,7 @@ export async function generateInvoicesForPeriod({
 
     if (receiptsError) throw receiptsError;
 
-    // Preserve existing invoices if source rows are temporarily absent.
     if (!(schedules?.length) && !(receipts?.length)) {
-      if (existingInvoice) {
-        generated.push(existingInvoice as GeneratedInvoice);
-      }
       continue;
     }
 
@@ -144,6 +159,7 @@ export async function generateInvoicesForPeriod({
 
       for (const scheduleExtra of scheduleExtras ?? []) {
         const scheduleId = Number(scheduleExtra.schedule_id);
+
         const name = String(
           scheduleExtra.custom_name ||
             extraNames.get(Number(scheduleExtra.extra_id)) ||
@@ -154,22 +170,49 @@ export async function generateInvoicesForPeriod({
 
         const current = extrasBySchedule.get(scheduleId) ?? [];
 
-        if (!current.includes(name)) current.push(name);
+        if (!current.includes(name)) {
+          current.push(name);
+        }
 
         extrasBySchedule.set(scheduleId, current);
       }
     }
 
-    // company_charge is authoritative; extras are descriptive only
-    // to avoid charging for them twice.
+    // company_charge remains authoritative.
+    // Extras are descriptive only and are not charged twice.
     for (const schedule of schedules ?? []) {
       const amount = toNumber(schedule.company_charge);
       const extras = extrasBySchedule.get(Number(schedule.id)) ?? [];
 
+      const serviceType = String(
+        schedule.service_type || "Cleaning Service"
+      ).trim();
+
+      let description = serviceType;
+
+      if (schedule.billing_type === "hourly") {
+        const cleanerCount = Math.max(
+          1,
+          Math.round(toNumber(schedule.cleaner_count) || 1)
+        );
+
+        const hoursPerCleaner = toNumber(schedule.hours_worked);
+        const hourlyRate = toNumber(schedule.hourly_rate);
+        const totalHours = cleanerCount * hoursPerCleaner;
+
+        description +=
+          ` — ${cleanerCount} ${cleanerCount === 1 ? "cleaner" : "cleaners"}` +
+          ` × ${hoursPerCleaner} hours per cleaner` +
+          ` × $${hourlyRate.toFixed(2)}/hour` +
+          ` — ${totalHours} total hours`;
+      }
+
       const descriptions = [
-        "Regular Cleaning",
+        description,
         ...(extras.length ? [`Extras: ${extras.join(", ")}`] : []),
-        schedule.notes ? `Notes: ${String(schedule.notes).trim()}` : "",
+        schedule.notes
+          ? `Notes: ${String(schedule.notes).trim()}`
+          : "",
       ].filter(Boolean);
 
       items.push({
@@ -203,14 +246,10 @@ export async function generateInvoicesForPeriod({
     const propertyNumber = String(property.id).padStart(5, "0");
     const invoiceNumber = `PS-${end.replaceAll("-", "")}-${propertyNumber}`;
 
-    const effectiveHstEnabled = existingInvoice
-      ? Boolean(existingInvoice.hst_enabled)
-      : hstEnabled;
-
     const { data: refreshedInvoice, error: refreshError } =
       await supabaseAdmin.rpc("refresh_period_invoice", {
         p_invoice: {
-          invoice_number: existingInvoice?.invoice_number ?? invoiceNumber,
+          invoice_number: invoiceNumber,
           owner_id: property.owner_id,
           property_id: property.id,
           period_start: start,
@@ -219,7 +258,7 @@ export async function generateInvoicesForPeriod({
           property_address: property.address ?? null,
           total_cleaning: totalCleaning,
           total_expenses: totalExpenses,
-          hst_enabled: effectiveHstEnabled,
+          hst_enabled: hstEnabled,
         },
         p_items: items,
       });
@@ -232,7 +271,7 @@ export async function generateInvoicesForPeriod({
 
     if (!invoice) {
       throw new Error(
-        `Invoice refresh returned no invoice for property ${property.id}.`
+        `Invoice creation returned no invoice for property ${property.id}.`
       );
     }
 

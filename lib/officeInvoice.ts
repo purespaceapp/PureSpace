@@ -1,3 +1,4 @@
+
 import jsPDF from "jspdf";
 
 async function getLogo() {
@@ -251,7 +252,8 @@ export async function downloadOfficeInvoice(
 
     return startY + height;
   };
-    // Each cleaning item already contains the full charge for that cleaning,
+
+  // Each cleaning item already contains the full charge for that cleaning,
   // including any extras. Separate extra item rows are not displayed as payable
   // rows because that could count those extras twice.
   const getPropertyRows = (property: OfficeInvoiceProperty) => {
@@ -262,6 +264,7 @@ export async function downloadOfficeInvoice(
     const cleaningItems = items.filter(
       (item) => String(item.item_type || "").toLowerCase() === "cleaning"
     );
+
     const expenseItems = items.filter(
       (item) => String(item.item_type || "").toLowerCase() === "expense"
     );
@@ -331,8 +334,30 @@ export async function downloadOfficeInvoice(
     return rows;
   };
 
+  // Calculate the actual number of wrapped lines for each row.
+  const getRowLineCount = (row: {
+    label: string;
+    amount: number;
+    kind: "cleaning" | "expense";
+  }) => {
+    const maxLabelWidth = contentWidth - 37;
+    const lines = doc.splitTextToSize(
+      row.label,
+      maxLabelWidth
+    ) as string[];
+
+    return Math.max(1, lines.length);
+  };
+
+  // The card height now accounts for every line, not just the number of rows.
   const propertyCardHeight = (property: OfficeInvoiceProperty) => {
-    const rowCount = getPropertyRows(property).length;
+    const rows = getPropertyRows(property);
+
+    const textLineCount = rows.reduce(
+      (total, row) => total + getRowLineCount(row),
+      0
+    );
+
     const cleaning = Number(property.total_cleaning || 0);
     const expenses = Number(property.total_expenses || 0);
     const totalDue = Number(property.total_due || 0);
@@ -341,9 +366,11 @@ export async function downloadOfficeInvoice(
       Boolean(property.hst_enabled) &&
       totalDue > cleaning + expenses + 0.005;
 
+    const hstLineCount = hasHst ? 1 : 0;
+
     return Math.max(
       45,
-      30 + (rowCount + (hasHst ? 1 : 0)) * 6.2 + 15
+      30 + (textLineCount + hstLineCount) * 6.2 + 15
     );
   };
 
@@ -365,6 +392,7 @@ export async function downloadOfficeInvoice(
     const height = propertyCardHeight(property);
 
     outlinedBox(margin, startY, contentWidth, height);
+
     roundedBox(
       margin + 0.8,
       startY + 0.8,
@@ -409,7 +437,9 @@ export async function downloadOfficeInvoice(
         maxLabelWidth
       ) as string[];
 
-      const displayLines = labelLines.slice(0, 2);
+      // Do not truncate long service descriptions.
+      const displayLines =
+        labelLines.length > 0 ? labelLines : [row.label];
 
       setFont(
         7.1,
@@ -519,8 +549,6 @@ export async function downloadOfficeInvoice(
     propertyGroups.push([]);
   }
 
-  // We reserve one final summary page only when the properties cannot
-  // reasonably share space with the summary.
   const totalPages = propertyGroups.length;
 
   propertyGroups.forEach((group, pageIndex) => {
@@ -558,8 +586,8 @@ export async function downloadOfficeInvoice(
       y = drawPropertyCard(property, y, globalIndex) + 5;
     });
 
-    // On the last page, place the consolidated summary directly below
-    // the property cards when there is room. Otherwise it gets its own page.
+    // On the last page, place the consolidated summary below the cards
+    // when there is room. Otherwise, use a separate page.
     if (pageIndex === propertyGroups.length - 1) {
       const summaryHeight = 48;
 
@@ -644,8 +672,7 @@ export async function downloadOfficeInvoice(
           summaryY += 7.5;
         });
       } else {
-                // Rare case: move summary to a new page rather than leaving
-        // an awkward oversized gap.
+        // Move the summary to a new page when there is not enough room.
         doc.addPage();
         drawHeader();
 
@@ -751,14 +778,12 @@ export async function downloadOfficeInvoice(
     );
   });
 
-  // jsPDF cannot know the final page count until all pages exist.
-  // Update footer page counts now that the document is complete.
+  // Update footer page counts after all pages have been created.
   const finalPageCount = doc.getNumberOfPages();
 
   for (let page = 1; page <= finalPageCount; page++) {
     doc.setPage(page);
 
-    // Cover the previous page-count text only.
     doc.setFillColor(...WHITE);
     doc.rect(
       pageWidth / 2 - 12,
