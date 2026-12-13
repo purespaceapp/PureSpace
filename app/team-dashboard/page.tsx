@@ -37,6 +37,15 @@ type Property = {
   phone?: string | null;
 };
 
+type ScheduleAssignment = {
+  id?: number;
+  schedule_id?: number;
+  employee_id: number;
+  hours_worked: number;
+  hourly_pay_rate: number;
+  cleaner_pay?: number;
+};
+
 type ScheduleItem = {
   id: number;
   property_id: number;
@@ -46,6 +55,14 @@ type ScheduleItem = {
   checkin_time?: string | null;
   status?: string | null;
   notes?: string | null;
+  service_type?: string | null;
+  billing_type?: "flat_rate" | "hourly" | "custom";
+  cleaner_count?: number;
+  hours_worked?: number;
+  hourly_rate?: number;
+  cleaner_pay?: number;
+  company_charge?: number;
+  assignments?: ScheduleAssignment[];
 };
 
 type Employee = {
@@ -70,6 +87,15 @@ type CleaningForm = {
   checkin_time: string;
   status: string;
   notes: string;
+  service_type: string;
+  billing_type: "flat_rate" | "hourly" | "custom";
+  hourly_rate: string;
+  custom_company_charge: string;
+  assignments: {
+    employee_id: string;
+    hours_worked: string;
+    hourly_pay_rate: string;
+  }[];
 };
 
 const emptyForm: CleaningForm = {
@@ -81,7 +107,21 @@ const emptyForm: CleaningForm = {
   checkin_time: "",
   status: "Scheduled",
   notes: "",
+  service_type: "Airbnb Cleaning",
+  billing_type: "flat_rate",
+  hourly_rate: "",
+  custom_company_charge: "",
+  assignments: [
+    {
+      employee_id: "",
+      hours_worked: "",
+      hourly_pay_rate: "",
+    },
+  ],
 };
+
+const inputClass =
+  "w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]";
 
 export default function TeamDashboardPage() {
   const router = useRouter();
@@ -166,6 +206,16 @@ export default function TeamDashboardPage() {
     );
   }
 
+  function getAssignmentNames(item: ScheduleItem) {
+    if (item.assignments?.length) {
+      return item.assignments
+        .map((assignment) => getCleanerName(assignment.employee_id))
+        .join(", ");
+    }
+
+    return getCleanerName(item.employee_id);
+  }
+
   function formatDate(date: string) {
     const parsed = new Date(`${date}T12:00:00`);
 
@@ -208,21 +258,45 @@ export default function TeamDashboardPage() {
   }
 
   function openNewCleaning() {
+    const firstEmployee = data?.employees[0]
+      ? String(data.employees[0].id)
+      : "";
+
     setForm({
       ...emptyForm,
       property_id: data?.properties[0]
         ? String(data.properties[0].id)
         : "",
-      employee_id: data?.employees[0]
-        ? String(data.employees[0].id)
-        : "",
+      employee_id: firstEmployee,
+      assignments: [
+        {
+          employee_id: firstEmployee,
+          hours_worked: "",
+          hourly_pay_rate: "",
+        },
+      ],
     });
+
     setActionError("");
     setSuccessMessage("");
     setFormOpen(true);
   }
 
   function openEditCleaning(item: ScheduleItem) {
+    const savedAssignments = item.assignments?.length
+      ? item.assignments.map((assignment) => ({
+          employee_id: String(assignment.employee_id),
+          hours_worked: String(assignment.hours_worked ?? ""),
+          hourly_pay_rate: String(assignment.hourly_pay_rate ?? ""),
+        }))
+      : [
+          {
+            employee_id: item.employee_id ? String(item.employee_id) : "",
+            hours_worked: "",
+            hourly_pay_rate: "",
+          },
+        ];
+
     setForm({
       id: item.id,
       property_id: String(item.property_id),
@@ -232,10 +306,52 @@ export default function TeamDashboardPage() {
       checkin_time: item.checkin_time?.slice(0, 5) || "",
       status: item.status || "Scheduled",
       notes: item.notes || "",
+      service_type: item.service_type || "Airbnb Cleaning",
+      billing_type: item.billing_type || "flat_rate",
+      hourly_rate:
+        item.hourly_rate != null ? String(item.hourly_rate) : "",
+      custom_company_charge:
+        item.company_charge != null ? String(item.company_charge) : "",
+      assignments: savedAssignments,
     });
+
     setActionError("");
     setSuccessMessage("");
     setFormOpen(true);
+  }
+
+  function updateAssignment(
+    index: number,
+    field: "employee_id" | "hours_worked" | "hourly_pay_rate",
+    value: string
+  ) {
+    setForm((current) => ({
+      ...current,
+      assignments: current.assignments.map((assignment, i) =>
+        i === index ? { ...assignment, [field]: value } : assignment
+      ),
+    }));
+  }
+
+  function addAssignment() {
+    setForm((current) => ({
+      ...current,
+      assignments: [
+        ...current.assignments,
+        {
+          employee_id: "",
+          hours_worked: "",
+          hourly_pay_rate: "",
+        },
+      ],
+    }));
+  }
+
+  function removeAssignment(index: number) {
+    setForm((current) => ({
+      ...current,
+      assignments: current.assignments.filter((_, i) => i !== index),
+    }));
   }
 
   async function saveCleaning(event: React.FormEvent<HTMLFormElement>) {
@@ -243,22 +359,121 @@ export default function TeamDashboardPage() {
     setActionError("");
     setSuccessMessage("");
 
-    if (!form.property_id || !form.employee_id || !form.cleaning_date) {
-      setActionError("Please select a property, cleaner and cleaning date.");
+    if (!form.property_id || !form.cleaning_date) {
+      setActionError("Please select a property and cleaning date.");
+      return;
+    }
+
+    if (!form.service_type.trim()) {
+      setActionError("Please select a service type.");
       return;
     }
 
     if (
       !data?.properties.some(
         (property) => property.id === Number(form.property_id)
-      ) ||
-      !data?.employees.some(
-        (employee) => employee.id === Number(form.employee_id)
       )
     ) {
-      setActionError("The selected property or cleaner is not assigned to your team.");
+      setActionError(
+        "The selected property is not assigned to your team."
+      );
       return;
     }
+
+    if (form.billing_type === "hourly") {
+      if (!form.hourly_rate || Number(form.hourly_rate) <= 0) {
+        setActionError("Please enter a valid client hourly rate.");
+        return;
+      }
+
+      if (form.assignments.length === 0) {
+        setActionError("Please add at least one cleaner.");
+        return;
+      }
+
+      const employeeIds = form.assignments.map(
+        (assignment) => assignment.employee_id
+      );
+
+      if (
+        employeeIds.some((id) => !id) ||
+        new Set(employeeIds).size !== employeeIds.length
+      ) {
+        setActionError(
+          "Select a different cleaner for each assignment."
+        );
+        return;
+      }
+
+      if (
+        form.assignments.some(
+          (assignment) =>
+            !assignment.hours_worked ||
+            Number(assignment.hours_worked) <= 0 ||
+            assignment.hourly_pay_rate === "" ||
+            Number(assignment.hourly_pay_rate) < 0
+        )
+      ) {
+        setActionError(
+          "Enter valid working hours and cleaner hourly pay for every cleaner."
+        );
+        return;
+      }
+
+      const invalidEmployee = form.assignments.some(
+        (assignment) =>
+          !data?.employees.some(
+            (employee) =>
+              employee.id === Number(assignment.employee_id)
+          )
+      );
+
+      if (invalidEmployee) {
+        setActionError(
+          "One or more selected cleaners are not assigned to your team."
+        );
+        return;
+      }
+    } else {
+      if (!form.employee_id) {
+        setActionError("Please select a cleaner.");
+        return;
+      }
+
+      if (
+        !data?.employees.some(
+          (employee) => employee.id === Number(form.employee_id)
+        )
+      ) {
+        setActionError(
+          "The selected cleaner is not assigned to your team."
+        );
+        return;
+      }
+    }
+
+    if (
+      form.billing_type === "custom" &&
+      (form.custom_company_charge === "" ||
+        Number(form.custom_company_charge) < 0)
+    ) {
+      setActionError("Please enter a valid custom client charge.");
+      return;
+    }
+
+    const assignments =
+      form.billing_type === "hourly"
+        ? form.assignments.map((assignment) => ({
+            employee_id: Number(assignment.employee_id),
+            hours_worked: Number(assignment.hours_worked),
+            hourly_pay_rate: Number(assignment.hourly_pay_rate),
+          }))
+        : [];
+
+    const primaryEmployeeId =
+      form.billing_type === "hourly"
+        ? assignments[0]?.employee_id
+        : Number(form.employee_id);
 
     setSaving(true);
 
@@ -270,12 +485,23 @@ export default function TeamDashboardPage() {
           action: form.id ? "update" : "create",
           id: form.id,
           property_id: Number(form.property_id),
-          employee_id: Number(form.employee_id),
+          employee_id: primaryEmployeeId,
           cleaning_date: form.cleaning_date,
           checkout_time: form.checkout_time,
           checkin_time: form.checkin_time,
           status: form.status,
           notes: form.notes,
+          service_type: form.service_type,
+          billing_type: form.billing_type,
+          hourly_rate:
+            form.billing_type === "hourly"
+              ? Number(form.hourly_rate)
+              : 0,
+          custom_company_charge:
+            form.billing_type === "custom"
+              ? Number(form.custom_company_charge)
+              : 0,
+          assignments,
         }),
       });
 
@@ -287,8 +513,11 @@ export default function TeamDashboardPage() {
 
       setFormOpen(false);
       setForm(emptyForm);
+
       setSuccessMessage(
-        form.id ? "Cleaning updated successfully." : "Cleaning created successfully."
+        form.id
+          ? "Cleaning updated successfully."
+          : "Cleaning created successfully."
       );
 
       await loadDashboard();
@@ -390,6 +619,15 @@ export default function TeamDashboardPage() {
         `${b.cleaning_date} ${b.checkout_time || ""}`
       )
     );
+
+  const totalHourlyHours = form.assignments.reduce(
+    (total, assignment) =>
+      total + (Number(assignment.hours_worked) || 0),
+    0
+  );
+
+  const estimatedClientTotal =
+    totalHourlyHours * (Number(form.hourly_rate) || 0);
 
   return (
     <main className="min-h-screen bg-[#F4F8FC] text-[#132238]">
@@ -645,13 +883,28 @@ export default function TeamDashboardPage() {
                         <h3 className="truncate font-bold text-[#172A3F]">
                           {getPropertyName(item.property_id)}
                         </h3>
+
                         <p className="mt-1 text-xs text-slate-500">
                           {formatDate(item.cleaning_date)}
                         </p>
+
+                        <p className="mt-2 text-xs font-semibold text-[#2E7BBE]">
+                          {item.service_type || "Cleaning Service"}
+                        </p>
+
                         <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
                           <Users className="h-3.5 w-3.5" />
-                          {getCleanerName(item.employee_id)}
+                          {getAssignmentNames(item)}
                         </p>
+
+                        {item.billing_type === "hourly" && (
+                          <p className="mt-2 text-xs text-slate-500">
+                            {Number(item.hours_worked || 0).toFixed(2)} total hours
+                            {" · "}
+                            ${Number(item.hourly_rate || 0).toFixed(2)}/hour
+                          </p>
+                        )}
+
                         {(item.checkout_time || item.checkin_time) && (
                           <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
                             <Clock className="h-3.5 w-3.5" />
@@ -660,6 +913,7 @@ export default function TeamDashboardPage() {
                             {item.checkin_time || "--"}
                           </p>
                         )}
+
                         {item.notes && (
                           <p className="mt-2 max-w-xl whitespace-pre-wrap text-xs text-slate-500">
                             {item.notes}
@@ -704,7 +958,7 @@ export default function TeamDashboardPage() {
 
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4">
-          <div className="my-auto w-full max-w-xl rounded-[26px] bg-white p-6 shadow-2xl sm:p-8">
+          <div className="my-auto w-full max-w-2xl rounded-[26px] bg-white p-6 shadow-2xl sm:p-8">
             <div className="mb-6 flex items-start justify-between gap-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[2px] text-[#2E7BBE]">
@@ -714,10 +968,11 @@ export default function TeamDashboardPage() {
                   {form.id ? "Edit Cleaning" : "Add Cleaning"}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Assign a property and cleaner from your team.
+                  Configure the service, billing and cleaner assignments.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setFormOpen(false);
                   setActionError("");
@@ -741,7 +996,7 @@ export default function TeamDashboardPage() {
                   onChange={(event) =>
                     setForm({ ...form, property_id: event.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]"
+                  className={inputClass}
                 >
                   <option value="">Select property</option>
                   {data.properties.map((property) => (
@@ -754,24 +1009,259 @@ export default function TeamDashboardPage() {
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Cleaner
+                  Service Type
                 </label>
                 <select
                   required
-                  value={form.employee_id}
+                  value={form.service_type}
                   onChange={(event) =>
-                    setForm({ ...form, employee_id: event.target.value })
+                    setForm({ ...form, service_type: event.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]"
+                  className={inputClass}
                 >
-                  <option value="">Select cleaner</option>
-                  {data.employees.map((employee) => (
-                    <option key={employee.id} value={employee.id}>
-                      {employee.name}
-                    </option>
-                  ))}
+                  <option value="Airbnb Cleaning">Airbnb Cleaning</option>
+                  <option value="Regular Cleaning">Regular Cleaning</option>
+                  <option value="Deep Cleaning">Deep Cleaning</option>
+                  <option value="Move-Out Cleaning">Move-Out Cleaning</option>
+                  <option value="Office Cleaning">Office Cleaning</option>
+                  <option value="Other">Other</option>
                 </select>
               </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  Billing Type
+                </label>
+                <select
+                  value={form.billing_type}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      billing_type: event.target.value as CleaningForm["billing_type"],
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="flat_rate">Flat Rate</option>
+                  <option value="hourly">Hourly</option>
+                  <option value="custom">Custom Price</option>
+                </select>
+              </div>
+
+              {form.billing_type !== "hourly" ? (
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Cleaner
+                  </label>
+                  <select
+                    required
+                    value={form.employee_id}
+                    onChange={(event) =>
+                      setForm({ ...form, employee_id: event.target.value })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">Select cleaner</option>
+                    {data.employees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="space-y-4 rounded-2xl border border-blue-100 bg-[#F4F8FC] p-4">
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      Client Hourly Rate ($/hour)
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      required
+                      value={form.hourly_rate}
+                      onChange={(event) =>
+                        setForm({ ...form, hourly_rate: event.target.value })
+                      }
+                      placeholder="Example: 35.00"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-[#172A3F]">
+                        Cleaner Assignments
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Enter each cleaner's hours and pay rate.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addAssignment}
+                      className="shrink-0 rounded-lg bg-[#2E7BBE] px-3 py-2 text-xs font-bold text-white hover:bg-[#23649D]"
+                    >
+                      + Add Cleaner
+                    </button>
+                  </div>
+
+                  {form.assignments.map((assignment, index) => (
+                    <div
+                      key={index}
+                      className="space-y-3 rounded-xl border border-slate-200 bg-white p-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-bold text-[#172A3F]">
+                          Cleaner {index + 1}
+                        </p>
+                        {form.assignments.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeAssignment(index)}
+                            className="text-xs font-semibold text-red-500 hover:text-red-700"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Cleaner
+                        </label>
+                        <select
+                          required
+                          value={assignment.employee_id}
+                          onChange={(event) =>
+                            updateAssignment(
+                              index,
+                              "employee_id",
+                              event.target.value
+                            )
+                          }
+                          className={inputClass}
+                        >
+                          <option value="">Select cleaner</option>
+                          {data.employees.map((employee) => (
+                            <option
+                              key={employee.id}
+                              value={employee.id}
+                              disabled={form.assignments.some(
+                                (other, otherIndex) =>
+                                  otherIndex !== index &&
+                                  other.employee_id === String(employee.id)
+                              )}
+                            >
+                              {employee.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-600">
+                            Hours Worked
+                          </label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            required
+                            value={assignment.hours_worked}
+                            onChange={(event) =>
+                              updateAssignment(
+                                index,
+                                "hours_worked",
+                                event.target.value
+                              )
+                            }
+                            placeholder="5"
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-600">
+                            Cleaner Pay ($/hour)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            required
+                            value={assignment.hourly_pay_rate}
+                            onChange={(event) =>
+                              updateAssignment(
+                                index,
+                                "hourly_pay_rate",
+                                event.target.value
+                              )
+                            }
+                            placeholder="20"
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="rounded-xl bg-white p-3 text-sm">
+                    <p className="flex justify-between text-slate-600">
+                      Total hours:
+                      <strong className="text-[#172A3F]">
+                        {totalHourlyHours.toFixed(2)}
+                      </strong>
+                    </p>
+                    <p className="mt-2 flex justify-between text-slate-600">
+                      Client total:
+                      <strong className="text-[#2E7BBE]">
+                        ${estimatedClientTotal.toFixed(2)}
+                      </strong>
+                    </p>
+                    <p className="mt-2 flex justify-between text-slate-600">
+                      Cleaner payroll:
+                      <strong className="text-[#172A3F]">
+                        $
+                        {form.assignments
+                          .reduce(
+                            (total, assignment) =>
+                              total +
+                              (Number(assignment.hours_worked) || 0) *
+                                (Number(assignment.hourly_pay_rate) || 0),
+                            0
+                          )
+                          .toFixed(2)}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {form.billing_type === "custom" && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Custom Client Charge ($)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={form.custom_company_charge}
+                    onChange={(event) =>
+                      setForm({
+                        ...form,
+                        custom_company_charge: event.target.value,
+                      })
+                    }
+                    placeholder="Enter custom amount"
+                    className={inputClass}
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -784,7 +1274,7 @@ export default function TeamDashboardPage() {
                   onChange={(event) =>
                     setForm({ ...form, cleaning_date: event.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]"
+                  className={inputClass}
                 />
               </div>
 
@@ -799,7 +1289,7 @@ export default function TeamDashboardPage() {
                     onChange={(event) =>
                       setForm({ ...form, checkout_time: event.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]"
+                    className={inputClass}
                   />
                 </div>
                 <div>
@@ -812,7 +1302,7 @@ export default function TeamDashboardPage() {
                     onChange={(event) =>
                       setForm({ ...form, checkin_time: event.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -827,7 +1317,7 @@ export default function TeamDashboardPage() {
                     onChange={(event) =>
                       setForm({ ...form, status: event.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#2E7BBE]"
+                    className={inputClass}
                   >
                     <option value="Scheduled">Scheduled</option>
                     <option value="Completed">Completed</option>
