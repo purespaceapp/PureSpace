@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -16,6 +17,7 @@ import {
   UserRound,
   LogOut,
   Wrench,
+  Wallet,
 } from "lucide-react";
 
 interface DashboardLayoutProps {
@@ -120,6 +122,12 @@ export default function DashboardLayout({
               "Invoices",
               <FileText className="h-5 w-5" />
             )}
+
+            {menuItem(
+              "/dashboard/accounting",
+              "Accounting",
+              <Wallet className="h-5 w-5" />
+            )}
           </div>
 
           <p className="mb-3 mt-8 px-3 text-[11px] uppercase tracking-[0.3em] text-blue-200">
@@ -139,11 +147,11 @@ export default function DashboardLayout({
               <Users className="h-5 w-5" />
             )}
 
-{menuItem(
-  "/dashboard/calendar",
-  "Calendar & Bookings",
-  <CalendarDays className="h-5 w-5" />
-)}
+            {menuItem(
+              "/dashboard/calendar",
+              "Calendar & Bookings",
+              <CalendarDays className="h-5 w-5" />
+            )}
 
             {menuItem(
               "/dashboard/schedule",
@@ -201,6 +209,7 @@ export default function DashboardLayout({
       <main className="min-w-0 flex-1 overflow-y-auto">
         {children}
       </main>
+
       <AIAssistantButton />
     </div>
   );
