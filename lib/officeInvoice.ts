@@ -1,4 +1,3 @@
-
 import jsPDF from "jspdf";
 
 async function getLogo() {
@@ -282,7 +281,7 @@ export async function downloadOfficeInvoice(
           : "Date not available";
 
         const description =
-          cleanText(item.description) || "Regular Cleaning";
+          cleanText(item.description) || "Cleaning Service";
 
         rows.push({
           label: `${date} — ${description}`,
