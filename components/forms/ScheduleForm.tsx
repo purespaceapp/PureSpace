@@ -6,10 +6,12 @@ import {
   saveSchedule,
   updateSchedule,
 } from "@/lib/schedule";
+
 import {
   updateReservation,
   getReservations,
 } from "@/lib/reservations";
+
 import {
   getExtras,
   getScheduleExtras,
@@ -38,76 +40,84 @@ export default function ScheduleForm({
   onSaved,
   schedule,
 }: ScheduleFormProps) {
-  const initialAssignments = (): CleanerAssignment[] => {
-    const saved =
-      schedule?.assignments ??
-      schedule?.schedule_assignments ??
-      [];
+  const savedAssignments =
+    schedule?.assignments ??
+    schedule?.schedule_assignments ??
+    [];
 
-    if (saved.length) {
-      return saved.map((item: any) => ({
-        employee_id: String(item.employee_id),
-        hours_worked: String(item.hours_worked ?? ""),
-        hourly_pay_rate: String(item.hourly_pay_rate ?? ""),
-      }));
-    }
-
-    if (schedule?.employee_id) {
-      return [{
-        employee_id: String(schedule.employee_id),
-        hours_worked: String(schedule.hours_worked ?? ""),
-        hourly_pay_rate: "",
-      }];
-    }
-
-    return [{
-      employee_id: "",
-      hours_worked: "",
-      hourly_pay_rate: "",
-    }];
-  };
+  const initialAssignments: CleanerAssignment[] =
+    savedAssignments.length > 0
+      ? savedAssignments.map((item: any) => ({
+          employee_id: String(item.employee_id),
+          hours_worked: String(item.hours_worked ?? ""),
+          hourly_pay_rate: String(item.hourly_pay_rate ?? ""),
+        }))
+      : [
+          {
+            employee_id: schedule?.employee_id
+              ? String(schedule.employee_id)
+              : "",
+            hours_worked: String(schedule?.hours_worked ?? ""),
+            hourly_pay_rate: "",
+          },
+        ];
 
   const [propertyId, setPropertyId] = useState(
     schedule?.property_id?.toString() || ""
   );
+
+  const [flatRateEmployeeId, setFlatRateEmployeeId] = useState(
+    schedule?.employee_id?.toString() || ""
+  );
+
   const [assignments, setAssignments] =
     useState<CleanerAssignment[]>(initialAssignments);
 
   const [cleaningDate, setCleaningDate] = useState(
     schedule?.cleaning_date || ""
   );
+
   const [notes, setNotes] = useState(schedule?.notes || "");
+
   const [serviceType, setServiceType] = useState(
     schedule?.service_type || "Airbnb Cleaning"
   );
+
   const [billingType, setBillingType] = useState(
     schedule?.billing_type || "flat_rate"
   );
-  const [hoursWorked, setHoursWorked] = useState(
-    String(schedule?.hours_worked || "")
-  );
+
   const [hourlyRate, setHourlyRate] = useState(
     String(schedule?.hourly_rate ?? 28)
   );
+
   const [cleanerPay, setCleanerPay] = useState(
     schedule?.cleaner_pay?.toString() || ""
   );
+
   const [companyCharge, setCompanyCharge] = useState(
     schedule?.company_charge?.toString() || ""
   );
+
   const [checkoutTime, setCheckoutTime] = useState(
     schedule?.checkout_time || ""
   );
+
   const [checkinTime, setCheckinTime] = useState(
     schedule?.checkin_time || ""
   );
 
   const [baseCleanerPay, setBaseCleanerPay] = useState(0);
   const [baseCompanyCharge, setBaseCompanyCharge] = useState(0);
+
   const [loading, setLoading] = useState(false);
   const [extras, setExtras] = useState<any[]>([]);
+
   const [selectedExtras, setSelectedExtras] = useState<
-    { id: number; quantity: number }[]
+    {
+      id: number;
+      quantity: number;
+    }[]
   >([]);
 
   const totalCleanerHours = useMemo(
@@ -174,6 +184,7 @@ export default function ScheduleForm({
 
         if (schedule?.id) {
           const savedExtras = await getScheduleExtras(schedule.id);
+
           setSelectedExtras(
             (savedExtras ?? [])
               .filter((extra: any) => extra.extra_id != null)
@@ -206,34 +217,40 @@ export default function ScheduleForm({
     setBaseCompanyCharge(Number(property.company_price || 0));
   }, [propertyId, properties]);
 
+  // Flat Rate cleaner compensation:
+  // property cleaner price + selected cleaner extras.
   useEffect(() => {
+    if (billingType !== "flat_rate") return;
+
     let total = baseCleanerPay;
 
     selectedExtras.forEach((selected) => {
       const extra = extras.find(
         (item) => Number(item.id) === Number(selected.id)
       );
-      if (extra) {
-        total +=
-          Number(extra.cleaner_price || 0) * selected.quantity;
-      }
+
+      if (!extra) return;
+
+      total +=
+        Number(extra.cleaner_price || 0) * selected.quantity;
     });
 
-    // Existing flat-rate cleaner compensation remains visible
-    // for legacy schedules. New assignments use individual pay.
-    if (!assignments.some((item) => item.hourly_pay_rate !== "")) {
-      setCleanerPay(total.toFixed(2));
-    } else {
-      setCleanerPay(totalCleanerPay.toFixed(2));
-    }
+    setCleanerPay(total.toFixed(2));
   }, [
+    billingType,
+    baseCleanerPay,
     selectedExtras,
     extras,
-    baseCleanerPay,
-    assignments,
-    totalCleanerPay,
   ]);
 
+  // Hourly cleaner payroll is calculated from individual assignments.
+  useEffect(() => {
+    if (billingType === "hourly") {
+      setCleanerPay(totalCleanerPay.toFixed(2));
+    }
+  }, [billingType, totalCleanerPay]);
+
+  // Owner billing is independent from cleaner payroll.
   useEffect(() => {
     if (billingType === "hourly") {
       setCompanyCharge(ownerHourlyTotal.toFixed(2));
@@ -248,19 +265,20 @@ export default function ScheduleForm({
       const extra = extras.find(
         (item) => Number(item.id) === Number(selected.id)
       );
-      if (extra) {
-        total +=
-          Number(extra.owner_price || 0) * selected.quantity;
-      }
+
+      if (!extra) return;
+
+      total +=
+        Number(extra.owner_price || 0) * selected.quantity;
     });
 
     setCompanyCharge(total.toFixed(2));
   }, [
     billingType,
     ownerHourlyTotal,
+    baseCompanyCharge,
     selectedExtras,
     extras,
-    baseCompanyCharge,
   ]);
 
   async function handleSave() {
@@ -270,56 +288,83 @@ export default function ScheduleForm({
         return;
       }
 
-      const validAssignments = assignments.filter(
-        (item) => item.employee_id
-      );
+      let normalizedAssignments: {
+        employee_id: number;
+        hours_worked: number;
+        hourly_pay_rate: number;
+      }[] = [];
 
-      if (!validAssignments.length) {
-        alert("Please select at least one cleaner.");
-        return;
-      }
-
-      const selectedIds = validAssignments.map(
-        (item) => Number(item.employee_id)
-      );
-
-      if (new Set(selectedIds).size !== selectedIds.length) {
-        alert("Please select each cleaner only once.");
-        return;
-      }
-
-      for (const item of validAssignments) {
-        const hours = Number(item.hours_worked);
-        const rate = Number(item.hourly_pay_rate);
-
-        if (!Number.isFinite(hours) || hours <= 0) {
-          alert("Enter valid working hours for every cleaner.");
-          return;
-        }
-
-        if (
-          item.hourly_pay_rate === "" ||
-          !Number.isFinite(rate) ||
-          rate < 0
-        ) {
-          alert("Enter the hourly pay rate for every cleaner.");
-          return;
-        }
-      }
+      let primaryCleanerId = 0;
 
       if (billingType === "hourly") {
-        const rate = Number(hourlyRate);
+        normalizedAssignments = assignments
+          .filter((item) => item.employee_id)
+          .map((item) => ({
+            employee_id: Number(item.employee_id),
+            hours_worked: Number(item.hours_worked),
+            hourly_pay_rate: Number(item.hourly_pay_rate),
+          }));
 
-        if (!Number.isFinite(rate) || rate <= 0) {
+        if (!normalizedAssignments.length) {
+          alert("Please select at least one cleaner.");
+          return;
+        }
+
+        const employeeIds = normalizedAssignments.map(
+          (item) => item.employee_id
+        );
+
+        if (new Set(employeeIds).size !== employeeIds.length) {
+          alert("Please select each cleaner only once.");
+          return;
+        }
+
+        for (const item of normalizedAssignments) {
+          if (
+            !Number.isFinite(item.hours_worked) ||
+            item.hours_worked <= 0
+          ) {
+            alert("Enter valid working hours for every cleaner.");
+            return;
+          }
+
+          if (
+            !Number.isFinite(item.hourly_pay_rate) ||
+            item.hourly_pay_rate < 0
+          ) {
+            alert("Enter a valid hourly pay rate for every cleaner.");
+            return;
+          }
+        }
+
+        const clientRate = Number(hourlyRate);
+
+        if (
+          !Number.isFinite(clientRate) ||
+          clientRate <= 0
+        ) {
           alert("Please enter a valid client hourly rate.");
           return;
         }
+
+        primaryCleanerId =
+          normalizedAssignments[0].employee_id;
+      } else {
+        if (!flatRateEmployeeId) {
+          alert("Please select a cleaner.");
+          return;
+        }
+
+        primaryCleanerId = Number(flatRateEmployeeId);
       }
 
       if (billingType === "custom") {
         const customPrice = Number(companyCharge);
 
-        if (!Number.isFinite(customPrice) || customPrice < 0) {
+        if (
+          !Number.isFinite(customPrice) ||
+          customPrice < 0
+        ) {
           alert("Please enter a valid custom price.");
           return;
         }
@@ -327,35 +372,35 @@ export default function ScheduleForm({
 
       setLoading(true);
 
-      const normalizedAssignments = validAssignments.map((item) => ({
-        employee_id: Number(item.employee_id),
-        hours_worked: Number(item.hours_worked),
-        hourly_pay_rate: Number(item.hourly_pay_rate),
-      }));
-
-      const primaryCleanerId =
-        normalizedAssignments[0].employee_id;
-
       const scheduleData = {
         property_id: Number(propertyId),
         employee_id: primaryCleanerId,
         cleaning_date: cleaningDate,
         checkout_time: checkoutTime,
         checkin_time: checkinTime,
-        cleaner_pay: Number(cleanerPay),
+        cleaner_pay:
+          billingType === "hourly"
+            ? Number(totalCleanerPay.toFixed(2))
+            : Number(cleanerPay),
         company_charge: Number(companyCharge),
         service_type: serviceType,
         billing_type: billingType,
-        cleaner_count: normalizedAssignments.length,
-        hours_worked: totalCleanerHours,
+        cleaner_count:
+          billingType === "hourly"
+            ? normalizedAssignments.length
+            : 1,
+        hours_worked:
+          billingType === "hourly"
+            ? totalCleanerHours
+            : null,
         hourly_rate:
-          billingType === "hourly" ? Number(hourlyRate) : null,
+          billingType === "hourly"
+            ? Number(hourlyRate)
+            : null,
         status: "Scheduled",
         notes,
       };
 
-      // The assignments are sent separately through the schedule
-      // helper. That helper must forward them as body.assignments.
       if (schedule) {
         await updateSchedule(
           schedule.id,
@@ -455,8 +500,13 @@ export default function ScheduleForm({
               );
 
               if (property) {
-                const cleaner = Number(property.cleaner_price || 0);
-                const owner = Number(property.company_price || 0);
+                const cleaner = Number(
+                  property.cleaner_price || 0
+                );
+
+                const owner = Number(
+                  property.company_price || 0
+                );
 
                 setBaseCleanerPay(cleaner);
                 setBaseCompanyCharge(owner);
@@ -471,6 +521,7 @@ export default function ScheduleForm({
             className="mt-1 w-full rounded-xl border p-3"
           >
             <option value="">Select Property</option>
+
             {properties.map((property) => (
               <option key={property.id} value={property.id}>
                 {property.name}
@@ -483,26 +534,7 @@ export default function ScheduleForm({
           Service Type
           <select
             value={serviceType}
-            onChange={(e) => {
-              const nextType = e.target.value;
-              setServiceType(nextType);
-
-              if (
-                nextType === "Airbnb Cleaning" ||
-                nextType === "Regular Cleaning"
-              ) {
-                setBillingType("flat_rate");
-              } else if (
-                nextType === "Deep Cleaning" ||
-                nextType === "Move-Out Cleaning"
-              ) {
-                setBillingType("hourly");
-              } else if (nextType === "Office Cleaning") {
-                setBillingType("hourly");
-              } else {
-                setBillingType("custom");
-              }
-            }}
+            onChange={(e) => setServiceType(e.target.value)}
             className="mt-1 w-full rounded-xl border p-3"
           >
             <option value="Airbnb Cleaning">Airbnb Cleaning</option>
@@ -528,169 +560,194 @@ export default function ScheduleForm({
         </label>
       </div>
 
-      <div className="mt-8 rounded-2xl border border-[#d8e8f3] bg-[#f5f9fc] p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold text-[#173451]">
-              Cleaning Team
-            </h3>
-            <p className="text-sm text-slate-500">
-              Set the hours and hourly pay separately for each cleaner.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={addCleaner}
-            className="rounded-xl bg-[#173451] px-4 py-2 text-sm font-semibold text-white hover:bg-[#244d70]"
-          >
-            + Add Cleaner
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {assignments.map((assignment, index) => (
-            <div
-              key={index}
-              className="rounded-xl border border-slate-200 bg-white p-4"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <h4 className="font-bold text-[#173451]">
-                  Cleaner {index + 1}
-                </h4>
-
-                {assignments.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeCleaner(index)}
-                    className="text-sm font-semibold text-red-600 hover:text-red-800"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <label className="text-sm font-semibold text-slate-700 md:col-span-1">
-                  Cleaner
-                  <select
-                    value={assignment.employee_id}
-                    onChange={(e) =>
-                      updateAssignment(
-                        index,
-                        "employee_id",
-                        e.target.value
-                      )
-                    }
-                    className="mt-1 w-full rounded-xl border p-3"
-                  >
-                    <option value="">Select Cleaner</option>
-                    {employees
-                      .filter(
-                        (employee) =>
-                          !assignments.some(
-                            (item, i) =>
-                              i !== index &&
-                              Number(item.employee_id) ===
-                                Number(employee.id)
-                          )
-                      )
-                      .map((employee) => (
-                        <option key={employee.id} value={employee.id}>
-                          {employee.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-
-                <label className="text-sm font-semibold text-slate-700">
-                  Hours Worked
-                  <input
-                    type="number"
-                    min="0.25"
-                    step="0.25"
-                    value={assignment.hours_worked}
-                    onChange={(e) =>
-                      updateAssignment(
-                        index,
-                        "hours_worked",
-                        e.target.value
-                      )
-                    }
-                    placeholder="e.g. 5"
-                    className="mt-1 w-full rounded-xl border p-3"
-                  />
-                </label>
-
-                <label className="text-sm font-semibold text-slate-700">
-                  Pay per Hour ($)
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={assignment.hourly_pay_rate}
-                    onChange={(e) =>
-                      updateAssignment(
-                        index,
-                        "hourly_pay_rate",
-                        e.target.value
-                      )
-                    }
-                    placeholder="Enter rate"
-                    className="mt-1 w-full rounded-xl border p-3"
-                  />
-                </label>
-              </div>
-
-              <div className="mt-3 flex justify-between rounded-lg bg-slate-50 p-3 text-sm">
-                <span className="text-slate-600">
-                  Cleaner {index + 1} pay
-                </span>
-                <strong className="text-[#173451]">
-                  $
-                  {(
-                    Math.max(
-                      0,
-                      Number(assignment.hours_worked) || 0
-                    ) *
-                    Math.max(
-                      0,
-                      Number(assignment.hourly_pay_rate) || 0
-                    )
-                  ).toFixed(2)}
-                </strong>
-              </div>
+      {billingType === "hourly" ? (
+        <div className="mt-8 rounded-2xl border border-[#d8e8f3] bg-[#f5f9fc] p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-bold text-[#173451]">
+                Cleaning Team
+              </h3>
+              <p className="text-sm text-slate-500">
+                Set the hours and hourly pay separately for each cleaner.
+              </p>
             </div>
-          ))}
-        </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-xl bg-white p-4">
-            <p className="text-sm text-slate-500">Total cleaners</p>
-            <p className="text-2xl font-bold text-[#173451]">
-              {assignments.filter((item) => item.employee_id).length}
-            </p>
+            <button
+              type="button"
+              onClick={addCleaner}
+              className="rounded-xl bg-[#173451] px-4 py-2 text-sm font-semibold text-white hover:bg-[#244d70]"
+            >
+              + Add Cleaner
+            </button>
           </div>
-          <div className="rounded-xl bg-white p-4">
-            <p className="text-sm text-slate-500">Total team hours</p>
-            <p className="text-2xl font-bold text-[#173451]">
-              {totalCleanerHours.toFixed(2)}
-            </p>
+
+          <div className="space-y-4">
+            {assignments.map((assignment, index) => (
+              <div
+                key={index}
+                className="rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <h4 className="font-bold text-[#173451]">
+                    Cleaner {index + 1}
+                  </h4>
+
+                  {assignments.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeCleaner(index)}
+                      className="text-sm font-semibold text-red-600 hover:text-red-800"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <label className="text-sm font-semibold text-slate-700">
+                    Cleaner
+                    <select
+                      value={assignment.employee_id}
+                      onChange={(e) =>
+                        updateAssignment(
+                          index,
+                          "employee_id",
+                          e.target.value
+                        )
+                      }
+                      className="mt-1 w-full rounded-xl border p-3"
+                    >
+                      <option value="">Select Cleaner</option>
+
+                      {employees
+                        .filter(
+                          (employee) =>
+                            !assignments.some(
+                              (item, i) =>
+                                i !== index &&
+                                Number(item.employee_id) ===
+                                  Number(employee.id)
+                            )
+                        )
+                        .map((employee) => (
+                          <option
+                            key={employee.id}
+                            value={employee.id}
+                          >
+                            {employee.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+
+                  <label className="text-sm font-semibold text-slate-700">
+                    Hours Worked
+                    <input
+                      type="number"
+                      min="0.25"
+                      step="0.25"
+                      value={assignment.hours_worked}
+                      onChange={(e) =>
+                        updateAssignment(
+                          index,
+                          "hours_worked",
+                          e.target.value
+                        )
+                      }
+                      placeholder="e.g. 5"
+                      className="mt-1 w-full rounded-xl border p-3"
+                    />
+                  </label>
+
+                  <label className="text-sm font-semibold text-slate-700">
+                    Pay per Hour ($)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={assignment.hourly_pay_rate}
+                      onChange={(e) =>
+                        updateAssignment(
+                          index,
+                          "hourly_pay_rate",
+                          e.target.value
+                        )
+                      }
+                      placeholder="Enter rate"
+                      className="mt-1 w-full rounded-xl border p-3"
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-3 flex justify-between rounded-lg bg-slate-50 p-3 text-sm">
+                  <span className="text-slate-600">
+                    Cleaner {index + 1} pay
+                  </span>
+
+                  <strong className="text-[#173451]">
+                    $
+                    {(
+                      (Number(assignment.hours_worked) || 0) *
+                      (Number(assignment.hourly_pay_rate) || 0)
+                    ).toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="rounded-xl bg-white p-4 md:col-span-2">
-            <p className="text-sm text-slate-500">
-              Total cleaner payroll
-            </p>
-            <p className="text-2xl font-bold text-[#2EAAA5]">
-              ${totalCleanerPay.toFixed(2)}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Calculated from each cleaner's own hours and manually
-              entered hourly pay rate.
-            </p>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="rounded-xl bg-white p-4">
+              <p className="text-sm text-slate-500">
+                Total cleaners
+              </p>
+              <p className="text-2xl font-bold text-[#173451]">
+                {assignments.filter((item) => item.employee_id).length}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-white p-4">
+              <p className="text-sm text-slate-500">
+                Total team hours
+              </p>
+              <p className="text-2xl font-bold text-[#173451]">
+                {totalCleanerHours.toFixed(2)}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-white p-4 md:col-span-2">
+              <p className="text-sm text-slate-500">
+                Total cleaner payroll
+              </p>
+              <p className="text-2xl font-bold text-[#2EAAA5]">
+                ${totalCleanerPay.toFixed(2)}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Calculated from each cleaner's own hours and hourly pay rate.
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <label className="mt-8 block text-sm font-semibold text-slate-700">
+          Cleaner
+          <select
+            value={flatRateEmployeeId}
+            onChange={(e) =>
+              setFlatRateEmployeeId(e.target.value)
+            }
+            className="mt-1 w-full rounded-xl border p-3"
+          >
+            <option value="">Select Cleaner</option>
+
+            {employees.map((employee) => (
+              <option key={employee.id} value={employee.id}>
+                {employee.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {billingType === "hourly" && (
         <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-5">
@@ -715,10 +772,14 @@ export default function ScheduleForm({
               <span>Total team hours</span>
               <strong>{totalCleanerHours.toFixed(2)}</strong>
             </div>
+
             <div className="mt-2 flex justify-between text-sm">
               <span>Client hourly rate</span>
-              <strong>${Number(hourlyRate || 0).toFixed(2)}</strong>
+              <strong>
+                ${Number(hourlyRate || 0).toFixed(2)}
+              </strong>
             </div>
+
             <div className="mt-3 flex justify-between border-t pt-3">
               <span className="font-bold text-[#173451]">
                 Client total
@@ -728,6 +789,7 @@ export default function ScheduleForm({
               </strong>
             </div>
           </div>
+
           <p className="mt-2 text-xs text-slate-500">
             This is the amount charged to the owner. It is separate
             from the cleaners' individual pay.
@@ -753,7 +815,11 @@ export default function ScheduleForm({
         <label className="text-sm font-semibold text-slate-700">
           Total Cleaner Pay
           <input
-            value={totalCleanerPay.toFixed(2)}
+            value={
+              billingType === "hourly"
+                ? totalCleanerPay.toFixed(2)
+                : cleanerPay
+            }
             disabled
             className="mt-1 w-full rounded-xl border bg-gray-100 p-3"
           />
@@ -770,7 +836,7 @@ export default function ScheduleForm({
         </label>
       </div>
 
-      <div className="mt-8">
+      <div className="col-span-2 mt-8">
         <h3 className="mb-3 text-lg font-bold text-[#173451]">
           Extras
         </h3>
@@ -782,91 +848,102 @@ export default function ScheduleForm({
             );
 
             return (
-              <div
+              <label
                 key={extra.id}
-                className="rounded-xl border p-3"
+                className="flex cursor-pointer items-center gap-3 rounded-xl border p-3 hover:bg-gray-50"
               >
-                <label className="flex cursor-pointer items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(selected)}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedExtras((current) => [
-                          ...current,
-                          {
-                            id: Number(extra.id),
-                            quantity: 1,
-                          },
-                        ]);
-                      } else {
-                        setSelectedExtras((current) =>
-                          current.filter(
-                            (item) =>
-                              Number(item.id) !== Number(extra.id)
-                          )
-                        );
-                      }
-                    }}
-                  />
-                  <span className="font-medium">{extra.name}</span>
-                </label>
-
-                <p className="mt-2 text-sm text-slate-500">
-                  Cleaner: $
-                  {Number(extra.cleaner_price || 0).toFixed(2)}
-                  {" • "}
-                  Owner: $
-                  {Number(extra.owner_price || 0).toFixed(2)}
-                </p>
-
-                {selected && (
-                  <div className="mt-3 flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedExtras((current) =>
-                          current.map((item) =>
-                            Number(item.id) === Number(extra.id)
-                              ? {
-                                  ...item,
-                                  quantity: Math.max(
-                                    1,
-                                    item.quantity - 1
-                                  ),
-                                }
-                              : item
-                          )
+                <input
+                  type="checkbox"
+                  checked={Boolean(selected)}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedExtras((current) => [
+                        ...current,
+                        {
+                          id: Number(extra.id),
+                          quantity: 1,
+                        },
+                      ]);
+                    } else {
+                      setSelectedExtras((current) =>
+                        current.filter(
+                          (item) =>
+                            Number(item.id) !== Number(extra.id)
                         )
-                      }
-                      className="h-8 w-8 rounded-full bg-gray-200"
-                    >
-                      −
-                    </button>
-                    <span className="font-bold">
-                      {selected.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedExtras((current) =>
-                          current.map((item) =>
-                            Number(item.id) === Number(extra.id)
-                              ? {
-                                  ...item,
-                                  quantity: item.quantity + 1,
-                                }
-                              : item
-                          )
-                        )
-                      }
-                      className="h-8 w-8 rounded-full bg-[#3698D4] text-white"
-                    >
-                      +
-                    </button>
-                  </div>
-                )}
-              </div>
+                      );
+                    }
+                  }}
+                />
+
+                <div className="flex-1">
+                  <p className="font-medium">{extra.name}</p>
+
+                  <p className="text-sm text-gray-500">
+                    👤 +$
+                    {Number(extra.cleaner_price || 0).toFixed(2)}
+                    {" • "}
+                    🏠 +$
+                    {Number(extra.owner_price || 0).toFixed(2)}
+                  </p>
+
+                  {selected && (
+                    <div className="mt-3 flex items-center gap-3">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${extra.name} quantity`}
+                        className="h-8 w-8 rounded-full bg-gray-200 hover:bg-gray-300"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+
+                          setSelectedExtras((current) =>
+                            current.map((item) =>
+                              Number(item.id) === Number(extra.id)
+                                ? {
+                                    ...item,
+                                    quantity: Math.max(
+                                      1,
+                                      item.quantity - 1
+                                    ),
+                                  }
+                                : item
+                            )
+                          );
+                        }}
+                      >
+                        −
+                      </button>
+
+                      <span className="text-lg font-bold">
+                        {selected.quantity}
+                      </span>
+
+                      <button
+                        type="button"
+                        aria-label={`Increase ${extra.name} quantity`}
+                        className="h-8 w-8 rounded-full bg-[#3698D4] text-white hover:bg-[#23649D]"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+
+                          setSelectedExtras((current) =>
+                            current.map((item) =>
+                              Number(item.id) === Number(extra.id)
+                                ? {
+                                    ...item,
+                                    quantity: item.quantity + 1,
+                                  }
+                                : item
+                            )
+                          );
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </label>
             );
           })}
         </div>
@@ -886,7 +963,7 @@ export default function ScheduleForm({
         type="button"
         onClick={handleSave}
         disabled={loading}
-        className="mt-6 w-full rounded-2xl bg-[#173451] py-4 font-semibold text-white transition hover:bg-[#244d70] disabled:bg-gray-400"
+        className="mt-6 w-full rounded-2xl bg-[#173451] py-4 font-semibold text-white transition-all duration-300 hover:bg-[#244d70] disabled:bg-gray-400"
       >
         {loading
           ? "Saving..."
