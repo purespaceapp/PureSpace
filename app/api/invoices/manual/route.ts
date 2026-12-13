@@ -99,7 +99,17 @@ export async function POST(request: Request) {
       const { data: schedules, error: schedulesError } =
         await supabaseAdmin
           .from("schedule")
-          .select("id, cleaning_date, company_charge, notes")
+          .select(`
+            id,
+            cleaning_date,
+            company_charge,
+            notes,
+            service_type,
+            billing_type,
+            cleaner_count,
+            hours_worked,
+            hourly_rate
+          `)
           .eq("property_id", property.id)
           .eq("status", "Completed")
           .gte("cleaning_date", start)
@@ -127,9 +137,7 @@ export async function POST(request: Request) {
           new Set(
             (scheduleExtras ?? [])
               .map((extra) => Number(extra.extra_id))
-              .filter(
-                (id) => Number.isSafeInteger(id) && id > 0
-              )
+              .filter((id) => Number.isSafeInteger(id) && id > 0)
           )
         );
 
@@ -145,10 +153,7 @@ export async function POST(request: Request) {
           if (catalogError) throw catalogError;
 
           for (const extra of catalog ?? []) {
-            extraNames.set(
-              Number(extra.id),
-              String(extra.name ?? "")
-            );
+            extraNames.set(Number(extra.id), String(extra.name ?? ""));
           }
         }
 
@@ -162,9 +167,7 @@ export async function POST(request: Request) {
 
           const current = extrasBySchedule.get(scheduleId) ?? [];
 
-          if (!current.includes(name)) {
-            current.push(name);
-          }
+          if (!current.includes(name)) current.push(name);
 
           extrasBySchedule.set(scheduleId, current);
         }
@@ -177,8 +180,31 @@ export async function POST(request: Request) {
         const extraNames =
           extrasBySchedule.get(Number(schedule.id)) ?? [];
 
+        const serviceType = String(
+          schedule.service_type || "Cleaning Service"
+        ).trim();
+
+        let serviceDescription = serviceType;
+
+        if (schedule.billing_type === "hourly") {
+          const cleanerCount = Math.max(
+            1,
+            Math.round(toNumber(schedule.cleaner_count) || 1)
+          );
+
+          // hours_worked is stored as the SUM of all cleaners' hours.
+          // Do not multiply it by cleaner_count again.
+          const totalHours = toNumber(schedule.hours_worked);
+          const hourlyRate = toNumber(schedule.hourly_rate);
+
+          serviceDescription +=
+            ` — ${cleanerCount} ${cleanerCount === 1 ? "cleaner" : "cleaners"}` +
+            ` — ${totalHours} total hours` +
+            ` × $${hourlyRate.toFixed(2)}/hour`;
+        }
+
         const details = [
-          "Regular Cleaning",
+          serviceDescription,
           ...(extraNames.length
             ? [`Extras: ${extraNames.join(", ")}`]
             : []),
@@ -224,9 +250,7 @@ export async function POST(request: Request) {
           property_address: property.address ?? null,
           item_type: "expense",
           item_date: String(receipt.purchase_date),
-          description: String(
-            receipt.office_notes || "Property Expense"
-          ),
+          description: String(receipt.office_notes || "Property Expense"),
           quantity: 1,
           unit_price: amount,
           amount,
