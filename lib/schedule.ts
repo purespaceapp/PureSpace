@@ -1,3 +1,4 @@
+
 async function scheduleRequest(
   action: string,
   body: Record<string, any> = {}
@@ -26,6 +27,29 @@ async function scheduleRequest(
   return result.data;
 }
 
+export type ScheduleAssignmentInput = {
+  employee_id: number;
+  hours_worked: number;
+  hourly_pay_rate: number;
+};
+
+export type ScheduleInput = {
+  property_id: number;
+  employee_id: number;
+  cleaning_date: string;
+  cleaner_pay: number;
+  company_charge: number;
+  status: string;
+  notes: string;
+  checkout_time: string;
+  checkin_time: string;
+  service_type?: string;
+  billing_type?: string;
+  cleaner_count?: number;
+  hours_worked?: number | null;
+  hourly_rate?: number | null;
+};
+
 export async function getSchedules() {
   return (
     (await scheduleRequest("list")) ?? []
@@ -42,39 +66,25 @@ export async function getSchedulesByProperty(
   );
 }
 
-export async function saveSchedule(schedule: {
-  property_id: number;
-  employee_id: number;
-  cleaning_date: string;
-  cleaner_pay: number;
-  company_charge: number;
-  status: string;
-  notes: string;
-  checkout_time: string;
-  checkin_time: string;
-}) {
+export async function saveSchedule(
+  schedule: ScheduleInput,
+  assignments?: ScheduleAssignmentInput[]
+) {
   return await scheduleRequest("create", {
     schedule,
+    ...(assignments !== undefined ? { assignments } : {}),
   });
 }
 
 export async function updateSchedule(
   id: number,
-  schedule: {
-    property_id: number;
-    employee_id: number;
-    cleaning_date: string;
-    cleaner_pay: number;
-    company_charge: number;
-    status: string;
-    notes: string;
-    checkout_time: string;
-    checkin_time: string;
-  }
+  schedule: ScheduleInput,
+  assignments?: ScheduleAssignmentInput[]
 ) {
   return await scheduleRequest("update", {
     id,
     schedule,
+    ...(assignments !== undefined ? { assignments } : {}),
   });
 }
 
