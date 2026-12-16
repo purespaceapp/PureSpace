@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -32,6 +31,7 @@ type ClientPayment = {
   payment_method: string;
   reference_number?: string;
   proof_file_name?: string;
+  proof_path?: string;
 };
 
 type CleanerPayment = {
@@ -42,6 +42,7 @@ type CleanerPayment = {
   payment_method: string;
   reference_number?: string;
   proof_file_name?: string;
+  proof_path?: string;
   employee?: Employee | null;
 };
 
@@ -54,6 +55,7 @@ type Expense = {
   expense_date: string;
   payment_method?: string;
   proof_file_name?: string;
+  proof_path?: string;
 };
 
 type AccountingData = {
@@ -245,8 +247,7 @@ export default function AccountingPage() {
     });
 
     const result = await response.json();
-
-    if (!response.ok || result.success === false) {
+        if (!response.ok || result.success === false) {
       throw new Error(result.error || "Could not save record.");
     }
 
@@ -491,12 +492,55 @@ export default function AccountingPage() {
     );
   }
 
-  function ProofName({ name }: { name?: string }) {
+  async function openProof(path?: string) {
+    if (!path) {
+      setError("Proof file path is missing.");
+      return;
+    }
+
+    const newWindow = window.open("about:blank", "_blank");
+
+    if (!newWindow) {
+      setError("Please allow pop-ups to open the proof.");
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `/api/accounting/proof?path=${encodeURIComponent(path)}`
+      );
+      const result = await response.json();
+
+      if (!response.ok || !result.success || !result.data?.url) {
+        throw new Error(result.error || "Could not open proof.");
+      }
+
+      newWindow.location.href = result.data.url;
+    } catch (err) {
+      newWindow.close();
+      setError(
+        err instanceof Error ? err.message : "Could not open proof."
+      );
+    }
+  }
+
+  function ProofName({
+    name,
+    path,
+  }: {
+    name?: string;
+    path?: string;
+  }) {
     return (
-      <span className="inline-flex items-center gap-2 text-xs text-slate-500">
-        <FileText className="h-4 w-4 text-[#2E7BBE]" />
+      <button
+        type="button"
+        onClick={() => void openProof(path)}
+        disabled={!path}
+        className="inline-flex items-center gap-2 text-xs font-medium text-[#2E7BBE] hover:underline disabled:cursor-not-allowed disabled:text-slate-400"
+      >
+        <FileText className="h-4 w-4" />
         {name || "Proof uploaded"}
-      </span>
+      </button>
     );
   }
 
@@ -699,12 +743,13 @@ export default function AccountingPage() {
                 <div className="md:col-span-2 xl:col-span-3">
                   <label className={labelClass}>Invoice *</label>
                   <select required value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} className={inputClass}>
-                    <option value="">Select an outstanding invoice</option>
-                    {invoices.filter((invoice) => invoice.balance_due > 0.005).map((invoice) => (
-                      <option key={invoice.id} value={invoice.id}>
-                        {invoice.invoice_number || `Invoice #${invoice.id}`} · {invoice.property_name || "Property"} · Balance: {money(invoice.balance_due)}
-                      </option>
-                    ))}
+                    {invoices
+                      .filter((invoice) => invoice.balance_due > 0.005)
+                      .map((invoice) => (
+                        <option key={invoice.id} value={invoice.id}>
+                          {invoice.invoice_number || `Invoice #${invoice.id}`} · {invoice.property_name || "Property"} · Balance: {money(invoice.balance_due)}
+                        </option>
+                      ))}
                   </select>
                   {selectedInvoice && <p className="mt-2 text-sm font-semibold text-[#2E7BBE]">Remaining balance: {money(selectedInvoice.balance_due)}</p>}
                 </div>
@@ -757,7 +802,7 @@ export default function AccountingPage() {
                         <td className="px-3 py-4 font-semibold">{invoices.find((invoice) => invoice.id === payment.invoice_id)?.invoice_number || `#${payment.invoice_id}`}</td>
                         <td className="px-3 py-4">{payment.payment_method}</td>
                         <td className="px-3 py-4">{payment.reference_number || "—"}</td>
-                        <td className="px-3 py-4"><ProofName name={payment.proof_file_name} /></td>
+                        <td className="px-3 py-4"><ProofName name={payment.proof_file_name} path={payment.proof_path} /></td>
                         <td className="px-3 py-4 text-right font-bold text-green-700">{money(payment.amount)}</td>
                       </tr>
                     ))}
@@ -830,7 +875,7 @@ export default function AccountingPage() {
                         <td className="px-3 py-4 font-semibold">{payment.employee?.name || `Employee #${payment.employee_id}`}</td>
                         <td className="px-3 py-4">{payment.payment_method}</td>
                         <td className="px-3 py-4">{payment.reference_number || "—"}</td>
-                        <td className="px-3 py-4"><ProofName name={payment.proof_file_name} /></td>
+                        <td className="px-3 py-4"><ProofName name={payment.proof_file_name} path={payment.proof_path} /></td>
                         <td className="px-3 py-4 text-right font-bold">{money(payment.amount)}</td>
                       </tr>
                     ))}
@@ -915,7 +960,7 @@ export default function AccountingPage() {
                         <td className="px-3 py-4">{expense.category}</td>
                         <td className="px-3 py-4 font-semibold">{expense.description}</td>
                         <td className="px-3 py-4">{expense.vendor || "—"}</td>
-                        <td className="px-3 py-4"><ProofName name={expense.proof_file_name} /></td>
+                        <td className="px-3 py-4"><ProofName name={expense.proof_file_name} path={expense.proof_path} /></td>
                         <td className="px-3 py-4 text-right font-bold">{money(expense.amount)}</td>
                       </tr>
                     ))}
