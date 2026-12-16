@@ -1,5 +1,6 @@
 
 "use client";
+
 import { useCallback, useEffect, useState } from "react";
 import {
   Wallet, TrendingUp, TrendingDown, FileText, Users, Receipt,
@@ -208,13 +209,32 @@ export default function AccountingPage() {
       body: form,
     });
 
-    const result = await response.json();
+    let result: {
+      success?: boolean;
+      error?: string;
+      data?: {
+        path?: string;
+        fileName?: string;
+        size?: number;
+        contentType?: string;
+      };
+    };
 
-    if (!response.ok || result.success === false || !result.path) {
-      throw new Error(result.error || "Could not upload proof.");
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error("The server returned an invalid response while uploading the proof.");
     }
 
-    return { path: result.path as string, fileName: result.fileName as string };
+    // The upload API returns path and fileName inside result.data.
+    if (!response.ok || result.success !== true || !result.data?.path) {
+      throw new Error(result.error || `Could not upload proof (HTTP ${response.status}).`);
+    }
+
+    return {
+      path: result.data.path,
+      fileName: result.data.fileName || file.name,
+    };
   }
 
   async function saveRecord(payload: Record<string, unknown>) {
