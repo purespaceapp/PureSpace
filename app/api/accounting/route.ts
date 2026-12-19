@@ -32,13 +32,11 @@ function jsonError(message: string, status = 400) {
 
 function validId(value: unknown): number | null {
   const id = Number(value);
-
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 function validAmount(value: unknown): number | null {
   const amount = Number(value);
-
   return Number.isFinite(amount) && amount > 0
     ? Math.round(amount * 100) / 100
     : null;
@@ -46,10 +44,7 @@ function validAmount(value: unknown): number | null {
 
 function validDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return null;
-  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
 
   const date = new Date(`${value}T00:00:00.000Z`);
 
@@ -65,16 +60,22 @@ function validDate(value: unknown): string | null {
 
 function cleanText(value: unknown): string | null {
   if (typeof value !== "string") return null;
-
   const result = value.trim();
-
   return result.length > 0 ? result : null;
 }
 
 function validPaymentMethod(value: unknown): string | null {
   const method = cleanText(value) || "Bank Transfer";
-
   return PAYMENT_METHODS.includes(method) ? method : null;
+}
+
+function roundMoney(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function getPaymentStatus(totalPaid: number, balance: number) {
+  if (balance <= 0.005) return "Paid";
+  return totalPaid > 0 ? "Pending" : "Unpaid";
 }
 
 async function getOfficeSession() {
@@ -93,26 +94,41 @@ export async function POST(request: Request) {
     const action = body?.action;
 
     // =====================================================
-    // ACCOUNTING OVERVIEW AND COMPLETE DATA
+    // ACCOUNTING OVERVIEW
     // =====================================================
 
     if (action === "list" || action === "overview") {
       const [
         invoicesResult,
         clientPaymentsResult,
+        paymentBatchesResult,
+        paymentAllocationsResult,
         cleanerPaymentsResult,
         expensesResult,
         employeesResult,
       ] = await Promise.all([
         supabaseAdmin
           .from("invoices")
-          .select("*")
+          .select(`
+            *,
+            properties:property_id(id, name, address),
+            owners:owner_id(id, name, email)
+          `)
           .order("period_end", { ascending: false }),
 
         supabaseAdmin
           .from("client_payments")
           .select("*")
           .order("payment_date", { ascending: false }),
+
+        supabaseAdmin
+          .from("client_payment_batches")
+          .select("*")
+          .order("payment_date", { ascending: false }),
+
+        supabaseAdmin
+          .from("client_payment_allocations")
+          .select("*"),
 
         supabaseAdmin
           .from("cleaner_payments")
@@ -133,6 +149,8 @@ export async function POST(request: Request) {
       const errors = [
         invoicesResult.error,
         clientPaymentsResult.error,
+        paymentBatchesResult.error,
+        paymentAllocationsResult.error,
         cleanerPaymentsResult.error,
         expensesResult.error,
         employeesResult.error,
@@ -140,7 +158,6 @@ export async function POST(request: Request) {
 
       if (errors.length > 0) {
         console.error("Accounting list error:", errors);
-
         return jsonError(
           "Unable to load accounting information.",
           500
@@ -149,6 +166,8 @@ export async function POST(request: Request) {
 
       const invoices = invoicesResult.data ?? [];
       const clientPayments = clientPaymentsResult.data ?? [];
+      const paymentBatches = paymentBatchesResult.data ?? [];
+      const paymentAllocations = paymentAllocationsResult.data ?? [];
       const cleanerPayments = cleanerPaymentsResult.data ?? [];
       const expenses = expensesResult.data ?? [];
       const employees = employeesResult.data ?? [];
@@ -163,60 +182,154 @@ export async function POST(request: Request) {
       const cleanerPaymentsWithEmployee = cleanerPayments.map(
         (payment) => ({
           ...payment,
-          employee: employeeMap.get(Number(payment.employee_id)) ?? null,
+          employee:
+            employeeMap.get(Number(payment.employee_id)) ?? null,
         })
       );
 
-      const clientPaymentsByInvoice = new Map<number, number>();
+      // Existing individual payments.
+      const paidByInvoice = new Map<number, number>();
 
       for (const payment of clientPayments) {
         const invoiceId = Number(payment.invoice_id);
 
-        clientPaymentsByInvoice.set(
+        paidByInvoice.set(
           invoiceId,
-          (clientPaymentsByInvoice.get(invoiceId) ?? 0) +
-            Number(payment.amount || 0)
+          roundMoney(
+            (paidByInvoice.get(invoiceId) ?? 0) +
+              Number(payment.amount || 0)
+          )
         );
       }
 
+      // New consolidated payment allocations.
+      for (const allocation of paymentAllocations) {
+        const invoiceId = Number(allocation.invoice_id);
+
+        paidByInvoice.set(
+          invoiceId,
+          roundMoney(
+            (paidByInvoice.get(invoiceId) ?? 0) +
+              Number(allocation.amount || 0)
+          )
+        );
+      }
+
+      // Calculate each original invoice balance without updating invoices.
       const invoicesWithPayments = invoices.map((invoice) => {
         const totalDue = Number(invoice.total_due || 0);
-
         const totalPaid =
-          clientPaymentsByInvoice.get(Number(invoice.id)) ?? 0;
-
-        const balance = Math.max(0, totalDue - totalPaid);
+          paidByInvoice.get(Number(invoice.id)) ?? 0;
+        const balance = Math.max(
+          0,
+          roundMoney(totalDue - totalPaid)
+        );
 
         return {
           ...invoice,
           total_paid: totalPaid,
           balance_due: balance,
-          calculated_payment_status:
-            balance <= 0.005
-              ? "Paid"
-              : totalPaid > 0
-                ? "Pending"
-                : "Unpaid",
+          calculated_payment_status: getPaymentStatus(
+            totalPaid,
+            balance
+          ),
         };
       });
 
+      // Group original invoices by customer and billing period.
+      const groups = new Map<string, any>();
+
+      for (const invoice of invoicesWithPayments) {
+        if (
+          invoice.owner_id === null ||
+          invoice.owner_id === undefined ||
+          !invoice.period_start ||
+          !invoice.period_end
+        ) {
+          continue;
+        }
+
+        const key = [
+          invoice.owner_id,
+          invoice.period_start,
+          invoice.period_end,
+        ].join("|");
+
+        if (!groups.has(key)) {
+          const owner = invoice.owners;
+
+          groups.set(key, {
+            id: key,
+            owner_id: Number(invoice.owner_id),
+            owner_name:
+              owner?.name || `Owner #${invoice.owner_id}`,
+            owner_email: owner?.email || null,
+            period_start: invoice.period_start,
+            period_end: invoice.period_end,
+            invoices: [],
+            total_due: 0,
+            total_paid: 0,
+            balance_due: 0,
+          });
+        }
+
+        const group = groups.get(key);
+
+        group.invoices.push(invoice);
+        group.total_due = roundMoney(
+          group.total_due + Number(invoice.total_due || 0)
+        );
+        group.total_paid = roundMoney(
+          group.total_paid + Number(invoice.total_paid || 0)
+        );
+        group.balance_due = roundMoney(
+          group.balance_due + Number(invoice.balance_due || 0)
+        );
+      }
+
+      const invoiceGroups = Array.from(groups.values()).map(
+        (group) => ({
+          ...group,
+          payment_status: getPaymentStatus(
+            group.total_paid,
+            group.balance_due
+          ),
+        })
+      );
+
       const totalInvoiced = invoices.reduce(
-        (sum, invoice) => sum + Number(invoice.total_due || 0),
+        (sum, invoice) =>
+          sum + Number(invoice.total_due || 0),
         0
       );
 
-      const totalReceived = clientPayments.reduce(
-        (sum, payment) => sum + Number(payment.amount || 0),
+      // Count each consolidated payment once, not once per allocation.
+      const totalReceivedFromOldPayments = clientPayments.reduce(
+        (sum, payment) =>
+          sum + Number(payment.amount || 0),
         0
+      );
+
+      const totalReceivedFromBatches = paymentBatches.reduce(
+        (sum, payment) =>
+          sum + Number(payment.amount || 0),
+        0
+      );
+
+      const totalReceived = roundMoney(
+        totalReceivedFromOldPayments +
+          totalReceivedFromBatches
       );
 
       const totalCleanerPayments = cleanerPayments.reduce(
-        (sum, payment) => sum + Number(payment.amount || 0),
+        (sum, payment) =>
+          sum + Number(payment.amount || 0),
         0
       );
 
       const totalExpenses = expenses.reduce(
-        (sum, expense) => sum + Number(expense.amount || 0),
+        (sum, expense) =>
+          sum + Number(expense.amount || 0),
         0
       );
 
@@ -230,20 +343,23 @@ export async function POST(request: Request) {
             total_expenses: totalExpenses,
             outstanding_invoices: Math.max(
               0,
-              totalInvoiced - totalReceived
+              roundMoney(totalInvoiced - totalReceived)
             ),
             net_balance:
               totalReceived -
               totalCleanerPayments -
               totalExpenses,
             invoice_count: invoices.length,
-            client_payment_count: clientPayments.length,
+            client_payment_count:
+              clientPayments.length + paymentBatches.length,
             cleaner_payment_count: cleanerPayments.length,
             expense_count: expenses.length,
           },
-
           invoices: invoicesWithPayments,
+          invoice_groups: invoiceGroups,
           client_payments: clientPayments,
+          client_payment_batches: paymentBatches,
+          client_payment_allocations: paymentAllocations,
           cleaner_payments: cleanerPaymentsWithEmployee,
           expenses,
           employees,
@@ -252,7 +368,224 @@ export async function POST(request: Request) {
     }
 
     // =====================================================
-    // CREATE CLIENT PAYMENT
+    // CREATE CONSOLIDATED CLIENT PAYMENT
+    // =====================================================
+
+    if (action === "create-client-payment-batch") {
+      const ownerId = validId(body.ownerId);
+      const periodStart = validDate(body.periodStart);
+      const periodEnd = validDate(body.periodEnd);
+      const amount = validAmount(body.amount);
+      const paymentDate = validDate(body.paymentDate);
+      const paymentMethod = validPaymentMethod(body.paymentMethod);
+      const proofPath = cleanText(body.proofPath);
+
+      if (
+        !ownerId ||
+        !periodStart ||
+        !periodEnd ||
+        periodEnd < periodStart ||
+        !amount ||
+        !paymentDate ||
+        !paymentMethod ||
+        !proofPath
+      ) {
+        return jsonError(
+          "Customer, period, amount, date, payment method and proof are required."
+        );
+      }
+
+      // Find the original invoices belonging to this exact customer-period.
+      const { data: groupInvoices, error: groupError } =
+        await supabaseAdmin
+          .from("invoices")
+          .select("id, owner_id, period_start, period_end, total_due")
+          .eq("owner_id", ownerId)
+          .eq("period_start", periodStart)
+          .eq("period_end", periodEnd)
+          .order("id", { ascending: true });
+
+      if (groupError) throw groupError;
+
+      if (!groupInvoices || groupInvoices.length === 0) {
+        return jsonError("No invoices were found for this customer and period.", 404);
+      }
+
+      const invoiceIds = groupInvoices.map((invoice) =>
+        Number(invoice.id)
+      );
+
+      // Read previous individual payments and previous allocations.
+      const [
+        oldPaymentsResult,
+        oldAllocationsResult,
+      ] = await Promise.all([
+        supabaseAdmin
+          .from("client_payments")
+          .select("invoice_id, amount")
+          .in("invoice_id", invoiceIds),
+
+        supabaseAdmin
+          .from("client_payment_allocations")
+          .select("invoice_id, amount")
+          .in("invoice_id", invoiceIds),
+      ]);
+
+      if (oldPaymentsResult.error) throw oldPaymentsResult.error;
+      if (oldAllocationsResult.error) throw oldAllocationsResult.error;
+
+      const alreadyPaidByInvoice = new Map<number, number>();
+
+      for (const payment of oldPaymentsResult.data ?? []) {
+        const id = Number(payment.invoice_id);
+        alreadyPaidByInvoice.set(
+          id,
+          roundMoney(
+            (alreadyPaidByInvoice.get(id) ?? 0) +
+              Number(payment.amount || 0)
+          )
+        );
+      }
+
+      for (const allocation of oldAllocationsResult.data ?? []) {
+        const id = Number(allocation.invoice_id);
+        alreadyPaidByInvoice.set(
+          id,
+          roundMoney(
+            (alreadyPaidByInvoice.get(id) ?? 0) +
+              Number(allocation.amount || 0)
+          )
+        );
+      }
+
+      const invoiceBalances = groupInvoices.map((invoice) => {
+        const id = Number(invoice.id);
+        const totalDue = Number(invoice.total_due || 0);
+        const alreadyPaid = alreadyPaidByInvoice.get(id) ?? 0;
+
+        return {
+          invoice_id: id,
+          balance: Math.max(
+            0,
+            roundMoney(totalDue - alreadyPaid)
+          ),
+        };
+      });
+
+      const groupBalance = roundMoney(
+        invoiceBalances.reduce(
+          (sum, invoice) => sum + invoice.balance,
+          0
+        )
+      );
+
+      if (amount > groupBalance + 0.005) {
+        return jsonError(
+          `Payment exceeds the remaining customer-period balance of $${groupBalance.toFixed(2)}.`
+        );
+      }
+
+      // Allocate the received amount across the original invoices in ID order.
+      let amountRemaining = amount;
+      const allocations: {
+        batch_id?: number;
+        invoice_id: number;
+        amount: number;
+      }[] = [];
+
+      for (const invoice of invoiceBalances) {
+        if (amountRemaining <= 0.005) break;
+        if (invoice.balance <= 0.005) continue;
+
+        const allocationAmount = roundMoney(
+          Math.min(amountRemaining, invoice.balance)
+        );
+
+        if (allocationAmount <= 0) continue;
+
+        allocations.push({
+          invoice_id: invoice.invoice_id,
+          amount: allocationAmount,
+        });
+
+        amountRemaining = roundMoney(
+          amountRemaining - allocationAmount
+        );
+      }
+
+      if (amountRemaining > 0.005) {
+        return jsonError(
+          "The payment could not be fully allocated. Please refresh and try again."
+        );
+      }
+
+      // Create the consolidated payment record.
+      const { data: batch, error: batchError } =
+        await supabaseAdmin
+          .from("client_payment_batches")
+          .insert({
+            owner_id: ownerId,
+            period_start: periodStart,
+            period_end: periodEnd,
+            amount,
+            payment_date: paymentDate,
+            payment_method: paymentMethod,
+            reference_number: cleanText(body.referenceNumber),
+            proof_path: proofPath,
+            proof_file_name: cleanText(body.proofFileName),
+            notes: cleanText(body.notes),
+          })
+          .select()
+          .single();
+
+      if (batchError) throw batchError;
+
+      const allocationRows = allocations.map((allocation) => ({
+        ...allocation,
+        batch_id: batch.id,
+      }));
+
+      const { data: savedAllocations, error: allocationError } =
+        await supabaseAdmin
+          .from("client_payment_allocations")
+          .insert(allocationRows)
+          .select();
+
+      if (allocationError) {
+        // Remove the batch if its allocations could not be saved.
+        const { error: cleanupError } = await supabaseAdmin
+          .from("client_payment_batches")
+          .delete()
+          .eq("id", batch.id);
+
+        if (cleanupError) {
+          console.error(
+            "Could not clean up incomplete payment batch:",
+            cleanupError
+          );
+        }
+
+        throw allocationError;
+      }
+
+      return NextResponse.json({
+        success: true,
+        data: {
+          payment: batch,
+          allocations: savedAllocations ?? [],
+          owner_id: ownerId,
+          period_start: periodStart,
+          period_end: periodEnd,
+          total_paid: amount,
+          balance_due: roundMoney(groupBalance - amount),
+        },
+      });
+    }
+
+    // =====================================================
+    // LEGACY INDIVIDUAL CLIENT PAYMENT
+    // Kept for compatibility with existing payment records.
+    // Does not update the invoices table.
     // =====================================================
 
     if (action === "create-client-payment") {
@@ -277,31 +610,52 @@ export async function POST(request: Request) {
       const { data: invoice, error: invoiceError } =
         await supabaseAdmin
           .from("invoices")
-          .select("id, invoice_number, total_due, payment_status")
+          .select("id, total_due")
           .eq("id", invoiceId)
           .maybeSingle();
 
       if (invoiceError) throw invoiceError;
+      if (!invoice) return jsonError("Invoice not found.", 404);
 
-      if (!invoice) {
-        return jsonError("Invoice not found.", 404);
-      }
-
-      const { data: existingPayments, error: paymentsError } =
-        await supabaseAdmin
+      const [
+        existingPaymentsResult,
+        existingAllocationsResult,
+      ] = await Promise.all([
+        supabaseAdmin
           .from("client_payments")
           .select("amount")
-          .eq("invoice_id", invoiceId);
+          .eq("invoice_id", invoiceId),
 
-      if (paymentsError) throw paymentsError;
+        supabaseAdmin
+          .from("client_payment_allocations")
+          .select("amount")
+          .eq("invoice_id", invoiceId),
+      ]);
 
-      const alreadyPaid = (existingPayments ?? []).reduce(
-        (sum, payment) => sum + Number(payment.amount || 0),
-        0
+      if (existingPaymentsResult.error) {
+        throw existingPaymentsResult.error;
+      }
+
+      if (existingAllocationsResult.error) {
+        throw existingAllocationsResult.error;
+      }
+
+      const alreadyPaid =
+        (existingPaymentsResult.data ?? []).reduce(
+          (sum, payment) =>
+            sum + Number(payment.amount || 0),
+          0
+        ) +
+        (existingAllocationsResult.data ?? []).reduce(
+          (sum, allocation) =>
+            sum + Number(allocation.amount || 0),
+          0
+        );
+
+      const remaining = Math.max(
+        0,
+        roundMoney(Number(invoice.total_due || 0) - alreadyPaid)
       );
-
-      const totalDue = Number(invoice.total_due || 0);
-      const remaining = Math.max(0, totalDue - alreadyPaid);
 
       if (amount > remaining + 0.005) {
         return jsonError(
@@ -327,35 +681,13 @@ export async function POST(request: Request) {
 
       if (createError) throw createError;
 
-      const newTotalPaid = alreadyPaid + amount;
-
-      const newStatus =
-        newTotalPaid >= totalDue - 0.005
-          ? "Paid"
-          : "Pending";
-
-      const { error: updateError } = await supabaseAdmin
-        .from("invoices")
-        .update({ payment_status: newStatus })
-        .eq("id", invoiceId);
-
-      if (updateError) {
-        await supabaseAdmin
-          .from("client_payments")
-          .delete()
-          .eq("id", payment.id);
-
-        throw updateError;
-      }
-
       return NextResponse.json({
         success: true,
         data: {
           payment,
           invoice_id: invoiceId,
-          total_paid: newTotalPaid,
-          balance_due: Math.max(0, totalDue - newTotalPaid),
-          payment_status: newStatus,
+          total_paid: roundMoney(alreadyPaid + amount),
+          balance_due: roundMoney(remaining - amount),
         },
       });
     }
@@ -399,10 +731,7 @@ export async function POST(request: Request) {
           .maybeSingle();
 
       if (employeeError) throw employeeError;
-
-      if (!employee) {
-        return jsonError("Employee not found.", 404);
-      }
+      if (!employee) return jsonError("Employee not found.", 404);
 
       if (scheduleId) {
         const { data: schedule, error: scheduleError } =
@@ -413,10 +742,7 @@ export async function POST(request: Request) {
             .maybeSingle();
 
         if (scheduleError) throw scheduleError;
-
-        if (!schedule) {
-          return jsonError("Schedule not found.", 404);
-        }
+        if (!schedule) return jsonError("Schedule not found.", 404);
       }
 
       const { data, error } = await supabaseAdmin
@@ -499,10 +825,6 @@ export async function POST(request: Request) {
         data,
       });
     }
-
-    // =====================================================
-    // INVALID ACTION
-    // =====================================================
 
     return jsonError("Invalid accounting action.", 400);
   } catch (error) {

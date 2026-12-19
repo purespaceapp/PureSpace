@@ -21,6 +21,32 @@ type Invoice = {
   period_end?: string;
 };
 
+type InvoiceGroup = {
+  owner_id: number;
+  owner_name: string;
+  owner_email?: string;
+  period_start: string;
+  period_end: string;
+  invoices: Invoice[];
+  total_cleaning: number;
+  total_expenses: number;
+  total_due: number;
+};
+
+type ClientPaymentBatch = {
+  id: number;
+  owner_id: number;
+  period_start: string;
+  period_end: string;
+  amount: number;
+  payment_date: string;
+  payment_method: string;
+  reference_number?: string;
+  proof_file_name?: string;
+  proof_path?: string;
+  notes?: string;
+};
+
 type Employee = { id: number; name: string; status?: string };
 
 type ClientPayment = {
@@ -72,6 +98,8 @@ type AccountingData = {
     expense_count: number;
   };
   invoices: Invoice[];
+  invoice_groups: InvoiceGroup[];
+  client_payment_batches: ClientPaymentBatch[];
   client_payments: ClientPayment[];
   cleaner_payments: CleanerPayment[];
   expenses: Expense[];
@@ -134,7 +162,7 @@ export default function AccountingPage() {
   const [success, setSuccess] = useState("");
   const [search, setSearch] = useState("");
 
-  const [invoiceId, setInvoiceId] = useState("");
+  const [selectedGroupId, setSelectedGroupId] = useState("");
   const [clientAmount, setClientAmount] = useState("");
   const [clientDate, setClientDate] = useState(today());
   const [clientMethod, setClientMethod] = useState("Bank Transfer");
@@ -193,13 +221,46 @@ export default function AccountingPage() {
   const invoices = data?.invoices ?? [];
   const employees = data?.employees ?? [];
   const clientPayments = data?.client_payments ?? [];
+  const invoiceGroups = data?.invoice_groups ?? [];
+  const clientPaymentBatches = data?.client_payment_batches ?? [];
   const cleanerPayments = data?.cleaner_payments ?? [];
   const expenses = data?.expenses ?? [];
   const overview = data?.overview;
 
-  const selectedInvoice = invoices.find(
-    (invoice) => String(invoice.id) === invoiceId
-  );
+  const groupKey = (group: InvoiceGroup) => `${group.owner_id}|${group.period_start}|${group.period_end}`;
+  const groupBalance = (group: InvoiceGroup) => group.invoices.reduce((sum, invoice) => sum + Number(invoice.balance_due || 0), 0);
+  const payableGroups = invoiceGroups.filter((group) => groupBalance(group) > 0.005);
+  const selectedGroup = payableGroups.find((group) => groupKey(group) === selectedGroupId);
+
+  const paymentHistory = [
+    ...clientPayments.map((payment) => ({
+      key: `legacy-${payment.id}`,
+      date: payment.payment_date,
+      label: invoices.find((invoice) => invoice.id === payment.invoice_id)?.invoice_number || `Invoice #${payment.invoice_id}`,
+      method: payment.payment_method,
+      reference: payment.reference_number,
+      proofName: payment.proof_file_name,
+      proofPath: payment.proof_path,
+      amount: Number(payment.amount || 0),
+    })),
+    ...clientPaymentBatches.map((payment) => {
+      const group = invoiceGroups.find((item) =>
+        item.owner_id === payment.owner_id &&
+        item.period_start === payment.period_start &&
+        item.period_end === payment.period_end
+      );
+      return {
+        key: `batch-${payment.id}`,
+        date: payment.payment_date,
+        label: `${group?.owner_name || `Client #${payment.owner_id}`} · ${dateLabel(payment.period_start)} — ${dateLabel(payment.period_end)}`,
+        method: payment.payment_method,
+        reference: payment.reference_number,
+        proofName: payment.proof_file_name,
+        proofPath: payment.proof_path,
+        amount: Number(payment.amount || 0),
+      };
+    }),
+  ].sort((a, b) => b.date.localeCompare(a.date));
 
   async function uploadProof(file: File, folder: string) {
     const form = new FormData();
@@ -263,20 +324,19 @@ export default function AccountingPage() {
     event.preventDefault();
     clearMessages();
 
-    if (!invoiceId || !clientProof) {
-      setError("Select an invoice and attach its payment proof.");
+    if (!selectedGroup || !clientProof) {
+      setError("Select a customer billing period and attach its payment proof.");
       return;
     }
 
     const amount = Number(clientAmount);
-
     if (!Number.isFinite(amount) || amount <= 0) {
       setError("Enter a valid payment amount.");
       return;
     }
 
-    if (selectedInvoice && amount > selectedInvoice.balance_due + 0.005) {
-      setError(`The maximum remaining balance is ${money(selectedInvoice.balance_due)}.`);
+    if (amount > groupBalance(selectedGroup) + 0.005) {
+      setError(`The maximum remaining balance is ${money(groupBalance(selectedGroup))}.`);
       return;
     }
 
@@ -285,8 +345,10 @@ export default function AccountingPage() {
       const proof = await uploadProof(clientProof, "client-payments");
 
       await saveRecord({
-        action: "create-client-payment",
-        invoiceId: Number(invoiceId),
+        action: "create-client-payment-batch",
+        ownerId: selectedGroup.owner_id,
+        periodStart: selectedGroup.period_start,
+        periodEnd: selectedGroup.period_end,
         amount,
         paymentDate: clientDate,
         paymentMethod: clientMethod,
@@ -296,7 +358,7 @@ export default function AccountingPage() {
         proofFileName: proof.fileName,
       });
 
-      setInvoiceId("");
+      setSelectedGroupId("");
       setClientAmount("");
       setClientDate(today());
       setClientMethod("Bank Transfer");
@@ -646,6 +708,16 @@ export default function AccountingPage() {
                     amount: item.amount,
                     type: "Received",
                   })),
+                  ...clientPaymentBatches.map((item) => {
+                    const group = invoiceGroups.find((entry) => entry.owner_id === item.owner_id && entry.period_start === item.period_start && entry.period_end === item.period_end);
+                    return {
+                      id: `client-batch-${item.id}`,
+                      date: item.payment_date,
+                      title: `Client payment · ${group?.owner_name || `Client #${item.owner_id}`}`,
+                      amount: item.amount,
+                      type: "Received",
+                    };
+                  }),
                   ...cleanerPayments.map((item) => ({
                     id: `cleaner-${item.id}`,
                     date: item.payment_date,
@@ -674,7 +746,7 @@ export default function AccountingPage() {
                       </p>
                     </div>
                   ))}
-                {clientPayments.length === 0 && cleanerPayments.length === 0 && expenses.length === 0 && (
+                {clientPayments.length === 0 && clientPaymentBatches.length === 0 && cleanerPayments.length === 0 && expenses.length === 0 && (
                   <p className="py-8 text-center text-sm text-slate-400">No financial activity recorded yet.</p>
                 )}
               </div>
@@ -738,24 +810,40 @@ export default function AccountingPage() {
           <div className="space-y-6">
             <section className={cardClass}>
               <h2 className="text-xl font-black text-[#1F4E79]">Record Client Payment</h2>
-              <p className="mt-1 text-sm text-slate-500">Register full or partial payments against an existing invoice.</p>
+              <p className="mt-1 text-sm text-slate-500">Register one full or partial payment for an existing customer billing period. Original invoices remain unchanged.</p>
               <form onSubmit={handleClientPayment} className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
                 <div className="md:col-span-2 xl:col-span-3">
-                  <label className={labelClass}>Invoice *</label>
-                  <select required value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} className={inputClass}>
-                    {invoices
-                      .filter((invoice) => invoice.balance_due > 0.005)
-                      .map((invoice) => (
-                        <option key={invoice.id} value={invoice.id}>
-                          {invoice.invoice_number || `Invoice #${invoice.id}`} · {invoice.property_name || "Property"} · Balance: {money(invoice.balance_due)}
-                        </option>
-                      ))}
+                  <label className={labelClass}>Customer and billing period *</label>
+                  <select required value={selectedGroupId} onChange={(event) => { setSelectedGroupId(event.target.value); setClientAmount(""); }} className={inputClass}>
+                    <option value="">Select customer and period</option>
+                    {payableGroups.map((group) => (
+                      <option key={groupKey(group)} value={groupKey(group)}>
+                        {group.owner_name} · {dateLabel(group.period_start)} — {dateLabel(group.period_end)} · Balance: {money(groupBalance(group))}
+                      </option>
+                    ))}
                   </select>
-                  {selectedInvoice && <p className="mt-2 text-sm font-semibold text-[#2E7BBE]">Remaining balance: {money(selectedInvoice.balance_due)}</p>}
+                  {selectedGroup && (
+                    <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold text-[#1F4E79]">{selectedGroup.owner_name}</p>
+                        <p className="text-sm font-bold text-[#2E7BBE]">Remaining: {money(groupBalance(selectedGroup))}</p>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">{dateLabel(selectedGroup.period_start)} — {dateLabel(selectedGroup.period_end)}</p>
+                      <div className="mt-3 space-y-2">
+                        {selectedGroup.invoices.map((invoice) => (
+                          <div key={invoice.id} className="flex flex-wrap justify-between gap-2 border-t border-blue-100 pt-2 text-sm">
+                            <span className="text-slate-700">{invoice.invoice_number || `Invoice #${invoice.id}`} · {invoice.property_name || "Property"}</span>
+                            <span className="font-semibold text-slate-700">{money(invoice.balance_due)} remaining</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {payableGroups.length === 0 && <p className="mt-2 text-sm text-slate-400">There are no outstanding customer invoice groups.</p>}
                 </div>
                 <div>
                   <label className={labelClass}>Amount (CAD) *</label>
-                  <input required type="number" min="0.01" step="0.01" max={selectedInvoice?.balance_due} value={clientAmount} onChange={(event) => setClientAmount(event.target.value)} className={inputClass} />
+                  <input required type="number" min="0.01" step="0.01" max={selectedGroup ? groupBalance(selectedGroup) : undefined} value={clientAmount} onChange={(event) => setClientAmount(event.target.value)} className={inputClass} />
                 </div>
                 <div>
                   <label className={labelClass}>Payment date *</label>
@@ -796,19 +884,19 @@ export default function AccountingPage() {
                     <tr><th className="px-3 py-4">Date</th><th className="px-3 py-4">Invoice</th><th className="px-3 py-4">Method</th><th className="px-3 py-4">Reference</th><th className="px-3 py-4">Proof</th><th className="px-3 py-4 text-right">Amount</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {clientPayments.map((payment) => (
-                      <tr key={payment.id}>
-                        <td className="px-3 py-4">{dateLabel(payment.payment_date)}</td>
-                        <td className="px-3 py-4 font-semibold">{invoices.find((invoice) => invoice.id === payment.invoice_id)?.invoice_number || `#${payment.invoice_id}`}</td>
-                        <td className="px-3 py-4">{payment.payment_method}</td>
-                        <td className="px-3 py-4">{payment.reference_number || "—"}</td>
-                        <td className="px-3 py-4"><ProofName name={payment.proof_file_name} path={payment.proof_path} /></td>
+                    {paymentHistory.map((payment) => (
+                      <tr key={payment.key}>
+                        <td className="px-3 py-4">{dateLabel(payment.date)}</td>
+                        <td className="px-3 py-4 font-semibold">{payment.label}</td>
+                        <td className="px-3 py-4">{payment.method}</td>
+                        <td className="px-3 py-4">{payment.reference || "—"}</td>
+                        <td className="px-3 py-4"><ProofName name={payment.proofName} path={payment.proofPath} /></td>
                         <td className="px-3 py-4 text-right font-bold text-green-700">{money(payment.amount)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {clientPayments.length === 0 && <p className="py-10 text-center text-sm text-slate-400">No client payments recorded yet.</p>}
+                {paymentHistory.length === 0 && <p className="py-10 text-center text-sm text-slate-400">No client payments recorded yet.</p>}
               </div>
             </section>
           </div>
