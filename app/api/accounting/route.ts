@@ -773,6 +773,286 @@ export async function POST(request: Request) {
     }
 
     // =====================================================
+    // EDIT LEGACY INDIVIDUAL CLIENT PAYMENT
+    // =====================================================
+
+    if (action === "update-client-payment") {
+      const paymentId = validId(body.paymentId);
+      const amount = validAmount(body.amount);
+      const paymentDate = validDate(body.paymentDate);
+      const paymentMethod = validPaymentMethod(body.paymentMethod);
+
+      if (!paymentId || !amount || !paymentDate || !paymentMethod) {
+        return jsonError("Payment, amount, date and method are required.");
+      }
+
+      const { data: existing, error: existingError } = await supabaseAdmin
+        .from("client_payments")
+        .select("*")
+        .eq("id", paymentId)
+        .maybeSingle();
+
+      if (existingError) throw existingError;
+      if (!existing) return jsonError("Client payment not found.", 404);
+
+      const invoiceId = Number(existing.invoice_id);
+
+      const [
+        invoiceResult,
+        otherPaymentsResult,
+        allocationsResult,
+      ] = await Promise.all([
+        supabaseAdmin
+          .from("invoices")
+          .select("id, total_due")
+          .eq("id", invoiceId)
+          .maybeSingle(),
+
+        supabaseAdmin
+          .from("client_payments")
+          .select("amount")
+          .eq("invoice_id", invoiceId)
+          .neq("id", paymentId),
+
+        supabaseAdmin
+          .from("client_payment_allocations")
+          .select("amount")
+          .eq("invoice_id", invoiceId),
+      ]);
+
+      if (invoiceResult.error) throw invoiceResult.error;
+      if (otherPaymentsResult.error) throw otherPaymentsResult.error;
+      if (allocationsResult.error) throw allocationsResult.error;
+
+      if (!invoiceResult.data) {
+        return jsonError("Original invoice not found.", 404);
+      }
+
+      const otherPayments = (otherPaymentsResult.data ?? []).reduce(
+        (sum, item) => sum + Number(item.amount || 0),
+        0
+      );
+
+      const allocations = (allocationsResult.data ?? []).reduce(
+        (sum, item) => sum + Number(item.amount || 0),
+        0
+      );
+
+      const remaining = Math.max(
+        0,
+        roundMoney(
+          Number(invoiceResult.data.total_due || 0) -
+            otherPayments -
+            allocations
+        )
+      );
+
+      if (amount > remaining + 0.005) {
+        return jsonError(
+          `Payment exceeds the available invoice balance of $${remaining.toFixed(2)}.`
+        );
+      }
+
+      const updateData: Record<string, unknown> = {
+        amount,
+        payment_date: paymentDate,
+        payment_method: paymentMethod,
+        reference_number: cleanText(body.referenceNumber),
+        notes: cleanText(body.notes),
+      };
+
+      // Replace proof only when a new proof was uploaded.
+      if (cleanText(body.proofPath)) {
+        updateData.proof_path = cleanText(body.proofPath);
+        updateData.proof_file_name = cleanText(body.proofFileName);
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("client_payments")
+        .update(updateData)
+        .eq("id", paymentId)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      return NextResponse.json({
+        success: true,
+        data,
+      });
+    }
+
+    // =====================================================
+    // DELETE LEGACY INDIVIDUAL CLIENT PAYMENT
+    // =====================================================
+
+    if (action === "delete-client-payment") {
+      const paymentId = validId(body.paymentId);
+
+      if (!paymentId) {
+        return jsonError("A valid payment ID is required.");
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("client_payments")
+        .delete()
+        .eq("id", paymentId)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) return jsonError("Client payment not found.", 404);
+
+      return NextResponse.json({
+        success: true,
+        data,
+      });
+    }
+
+    // =====================================================
+    // EDIT CONSOLIDATED CLIENT PAYMENT
+    // =====================================================
+
+    if (action === "update-client-payment-batch") {
+      const paymentId = validId(body.paymentId);
+      const amount = validAmount(body.amount);
+      const paymentDate = validDate(body.paymentDate);
+      const paymentMethod = validPaymentMethod(body.paymentMethod);
+
+      if (!paymentId || !amount || !paymentDate || !paymentMethod) {
+        return jsonError("Payment, amount, date and method are required.");
+      }
+
+      const { data: existing, error: existingError } = await supabaseAdmin
+        .from("client_payment_batches")
+        .select("id")
+        .eq("id", paymentId)
+        .maybeSingle();
+
+      if (existingError) throw existingError;
+      if (!existing) return jsonError("Consolidated payment not found.", 404);
+
+      const { data, error } = await supabaseAdmin.rpc(
+        "update_client_payment_batch",
+        {
+          p_batch_id: paymentId,
+          p_amount: amount,
+          p_payment_date: paymentDate,
+          p_payment_method: paymentMethod,
+          p_reference_number: cleanText(body.referenceNumber),
+          p_notes: cleanText(body.notes),
+        }
+      );
+
+      if (error) throw error;
+
+      return NextResponse.json({
+        success: true,
+        data,
+      });
+    }
+
+    // =====================================================
+    // DELETE CONSOLIDATED CLIENT PAYMENT
+    // =====================================================
+
+    if (action === "delete-client-payment-batch") {
+      const paymentId = validId(body.paymentId);
+
+      if (!paymentId) {
+        return jsonError("A valid payment ID is required.");
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("client_payment_batches")
+        .delete()
+        .eq("id", paymentId)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        return jsonError("Consolidated payment not found.", 404);
+      }
+
+      // Its allocations are removed by the database ON DELETE CASCADE.
+      return NextResponse.json({
+        success: true,
+        data,
+      });
+    }
+
+    // =====================================================
+    // EDIT CLEANER PAYMENT
+    // =====================================================
+
+    if (action === "update-cleaner-payment") {
+      const paymentId = validId(body.paymentId);
+      const amount = validAmount(body.amount);
+      const paymentDate = validDate(body.paymentDate);
+      const paymentMethod = validPaymentMethod(body.paymentMethod);
+
+      if (!paymentId || !amount || !paymentDate || !paymentMethod) {
+        return jsonError("Payment, amount, date and method are required.");
+      }
+
+      const updateData: Record<string, unknown> = {
+        amount,
+        payment_date: paymentDate,
+        payment_method: paymentMethod,
+        reference_number: cleanText(body.referenceNumber),
+        notes: cleanText(body.notes),
+      };
+
+      // Keep the current proof unless a replacement was uploaded.
+      if (cleanText(body.proofPath)) {
+        updateData.proof_path = cleanText(body.proofPath);
+        updateData.proof_file_name = cleanText(body.proofFileName);
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("cleaner_payments")
+        .update(updateData)
+        .eq("id", paymentId)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      return NextResponse.json({
+        success: true,
+        data,
+      });
+    }
+
+    // =====================================================
+    // DELETE CLEANER PAYMENT
+    // =====================================================
+
+    if (action === "delete-cleaner-payment") {
+      const paymentId = validId(body.paymentId);
+
+      if (!paymentId) {
+        return jsonError("A valid payment ID is required.");
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("cleaner_payments")
+        .delete()
+        .eq("id", paymentId)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) return jsonError("Cleaner payment not found.", 404);
+
+      return NextResponse.json({
+        success: true,
+        data,
+      });
+    }
+
+    // =====================================================
     // CREATE COMPANY EXPENSE
     // =====================================================
 

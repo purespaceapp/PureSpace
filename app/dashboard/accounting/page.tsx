@@ -4,10 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Wallet, TrendingUp, TrendingDown, FileText, Users, Receipt,
   Plus, RefreshCw, Loader2, Search, CheckCircle2, AlertCircle, Clock,
+  Pencil, Trash2, X, Save,
 } from "lucide-react";
-
 type Tab = "overview" | "invoices" | "client" | "cleaners" | "expenses";
-
+type EditingPayment = {
+  id: number;
+  kind: "legacy" | "batch" | "cleaner";
+  label: string;
+  amount: string;
+  paymentDate: string;
+  paymentMethod: string;
+  referenceNumber: string;
+  notes: string;
+};
 type Invoice = {
   id: number;
   invoice_number?: string;
@@ -58,6 +67,7 @@ type ClientPayment = {
   reference_number?: string;
   proof_file_name?: string;
   proof_path?: string;
+  notes?: string;
 };
 
 type CleanerPayment = {
@@ -70,6 +80,7 @@ type CleanerPayment = {
   proof_file_name?: string;
   proof_path?: string;
   employee?: Employee | null;
+  notes?: string;
 };
 
 type Expense = {
@@ -161,7 +172,14 @@ export default function AccountingPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [search, setSearch] = useState("");
+const [editingPayment, setEditingPayment] =
+  useState<EditingPayment | null>(null);
 
+const [editAmount, setEditAmount] = useState("");
+const [editDate, setEditDate] = useState("");
+const [editMethod, setEditMethod] = useState("Bank Transfer");
+const [editReference, setEditReference] = useState("");
+const [editNotes, setEditNotes] = useState("");
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [clientAmount, setClientAmount] = useState("");
   const [clientDate, setClientDate] = useState(today());
@@ -234,31 +252,37 @@ export default function AccountingPage() {
 
   const paymentHistory = [
     ...clientPayments.map((payment) => ({
-      key: `legacy-${payment.id}`,
-      date: payment.payment_date,
-      label: invoices.find((invoice) => invoice.id === payment.invoice_id)?.invoice_number || `Invoice #${payment.invoice_id}`,
-      method: payment.payment_method,
-      reference: payment.reference_number,
-      proofName: payment.proof_file_name,
-      proofPath: payment.proof_path,
-      amount: Number(payment.amount || 0),
-    })),
+  key: `legacy-${payment.id}`,
+  id: payment.id,
+  kind: "legacy" as const,
+  date: payment.payment_date,
+  label: invoices.find((invoice) => invoice.id === payment.invoice_id)?.invoice_number || `Invoice #${payment.invoice_id}`,
+  method: payment.payment_method,
+  reference: payment.reference_number,
+  proofName: payment.proof_file_name,
+  proofPath: payment.proof_path,
+  amount: Number(payment.amount || 0),
+  notes: payment.notes || "",
+})),
     ...clientPaymentBatches.map((payment) => {
       const group = invoiceGroups.find((item) =>
         item.owner_id === payment.owner_id &&
         item.period_start === payment.period_start &&
         item.period_end === payment.period_end
       );
-      return {
-        key: `batch-${payment.id}`,
-        date: payment.payment_date,
-        label: `${group?.owner_name || `Client #${payment.owner_id}`} · ${dateLabel(payment.period_start)} — ${dateLabel(payment.period_end)}`,
-        method: payment.payment_method,
-        reference: payment.reference_number,
-        proofName: payment.proof_file_name,
-        proofPath: payment.proof_path,
-        amount: Number(payment.amount || 0),
-      };
+    return {
+  key: `batch-${payment.id}`,
+  id: payment.id,
+  kind: "batch" as const,
+  date: payment.payment_date,
+  label: `${group?.owner_name || `Client #${payment.owner_id}`} · ${dateLabel(payment.period_start)} — ${dateLabel(payment.period_end)}`,
+  method: payment.payment_method,
+  reference: payment.reference_number,
+  proofName: payment.proof_file_name,
+  proofPath: payment.proof_path,
+  amount: Number(payment.amount || 0),
+  notes: payment.notes || "",
+};
     }),
   ].sort((a, b) => b.date.localeCompare(a.date));
 
@@ -318,6 +342,112 @@ export default function AccountingPage() {
   function clearMessages() {
     setError("");
     setSuccess("");
+  }
+
+  function startEditingPayment(payment: EditingPayment) {
+    clearMessages();
+    setEditingPayment(payment);
+    setEditAmount(payment.amount);
+    setEditDate(payment.paymentDate);
+    setEditMethod(payment.paymentMethod || "Bank Transfer");
+    setEditReference(payment.referenceNumber || "");
+    setEditNotes(payment.notes || "");
+  }
+
+  function closeEditingPayment() {
+    setEditingPayment(null);
+    setEditAmount("");
+    setEditDate("");
+    setEditMethod("Bank Transfer");
+    setEditReference("");
+    setEditNotes("");
+  }
+
+  async function handleUpdatePayment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingPayment) return;
+
+    clearMessages();
+
+    const amount = Number(editAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+
+    if (!editDate) {
+      setError("Select a payment date.");
+      return;
+    }
+
+    const actions = {
+      legacy: "update-client-payment",
+      batch: "update-client-payment-batch",
+      cleaner: "update-cleaner-payment",
+    };
+
+    try {
+      setSaving(true);
+
+      await saveRecord({
+        action: actions[editingPayment.kind],
+        paymentId: editingPayment.id,
+        amount,
+        paymentDate: editDate,
+        paymentMethod: editMethod,
+        referenceNumber: editReference,
+        notes: editNotes,
+      });
+
+      closeEditingPayment();
+      setSuccess("Payment successfully updated.");
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update payment."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeletePayment(
+    paymentId: number,
+    kind: EditingPayment["kind"],
+    label: string
+  ) {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete this payment?\n\n${label}\n\nThis action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    clearMessages();
+
+    const actions = {
+      legacy: "delete-client-payment",
+      batch: "delete-client-payment-batch",
+      cleaner: "delete-cleaner-payment",
+    };
+
+    try {
+      setSaving(true);
+
+      await saveRecord({
+        action: actions[kind],
+        paymentId,
+      });
+
+      setSuccess("Payment successfully deleted.");
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete payment."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleClientPayment(event: React.FormEvent) {
@@ -606,6 +736,118 @@ export default function AccountingPage() {
     );
   }
 
+  {editingPayment && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+      <div className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h2 className="text-2xl font-black text-[#1F4E79]">
+              Edit Payment
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {editingPayment.label}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={closeEditingPayment}
+            className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleUpdatePayment} className="space-y-5">
+          <div>
+            <label className={labelClass}>Amount (CAD) *</label>
+            <input
+              required
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={editAmount}
+              onChange={(event) => setEditAmount(event.target.value)}
+              className={inputClass}
+            />
+            {editingPayment.kind !== "cleaner" && (
+              <p className="mt-1 text-xs text-slate-500">
+                The amount must respect the remaining balance of the original invoice or billing period.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className={labelClass}>Payment date *</label>
+            <input
+              required
+              type="date"
+              value={editDate}
+              onChange={(event) => setEditDate(event.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className={labelClass}>Payment method *</label>
+            <select
+              value={editMethod}
+              onChange={(event) => setEditMethod(event.target.value)}
+              className={inputClass}
+            >
+              {METHODS.map((method) => (
+                <option key={method} value={method}>{method}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className={labelClass}>Reference number</label>
+            <input
+              value={editReference}
+              onChange={(event) => setEditReference(event.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className={labelClass}>Notes</label>
+            <textarea
+              value={editNotes}
+              onChange={(event) => setEditNotes(event.target.value)}
+              rows={3}
+              className={inputClass}
+            />
+          </div>
+
+          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={closeEditingPayment}
+              disabled={saving}
+              className="rounded-xl border border-slate-200 px-5 py-3 font-semibold text-slate-600"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#2E7BBE] px-6 py-3 font-bold text-white disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <Save className="h-5 w-5" />
+              )}
+              {saving ? "Saving..." : "Save Changes"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )}
+
   if (loading && !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F4F7FB]">
@@ -881,7 +1123,15 @@ export default function AccountingPage() {
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="border-b border-slate-200 text-xs uppercase text-slate-400">
-                    <tr><th className="px-3 py-4">Date</th><th className="px-3 py-4">Invoice</th><th className="px-3 py-4">Method</th><th className="px-3 py-4">Reference</th><th className="px-3 py-4">Proof</th><th className="px-3 py-4 text-right">Amount</th></tr>
+                   <tr>
+  <th className="px-3 py-4">Date</th>
+  <th className="px-3 py-4">Invoice</th>
+  <th className="px-3 py-4">Method</th>
+  <th className="px-3 py-4">Reference</th>
+  <th className="px-3 py-4">Proof</th>
+  <th className="px-3 py-4 text-right">Amount</th>
+  <th className="px-3 py-4 text-center">Actions</th>
+</tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {paymentHistory.map((payment) => (
@@ -892,6 +1142,45 @@ export default function AccountingPage() {
                         <td className="px-3 py-4">{payment.reference || "—"}</td>
                         <td className="px-3 py-4"><ProofName name={payment.proofName} path={payment.proofPath} /></td>
                         <td className="px-3 py-4 text-right font-bold text-green-700">{money(payment.amount)}</td>
+                        <td className="px-3 py-4">
+  <div className="flex justify-center gap-2">
+    <button
+      type="button"
+      onClick={() =>
+        startEditingPayment({
+          id: payment.id,
+          kind: payment.kind,
+          label: payment.label,
+          amount: String(payment.amount),
+          paymentDate: payment.date,
+          paymentMethod: payment.method,
+          referenceNumber: payment.reference || "",
+          notes: payment.notes,
+        })
+      }
+      className="rounded-lg bg-blue-50 p-2 text-blue-700 hover:bg-blue-100"
+      title="Edit payment"
+    >
+      <Pencil className="h-4 w-4" />
+    </button>
+
+    <button
+      type="button"
+      disabled={saving}
+      onClick={() =>
+        void handleDeletePayment(
+          payment.id,
+          payment.kind,
+          payment.label
+        )
+      }
+      className="rounded-lg bg-red-50 p-2 text-red-600 hover:bg-red-100 disabled:opacity-50"
+      title="Delete payment"
+    >
+      <Trash2 className="h-4 w-4" />
+    </button>
+  </div>
+</td>
                       </tr>
                     ))}
                   </tbody>
@@ -954,7 +1243,15 @@ export default function AccountingPage() {
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="border-b border-slate-200 text-xs uppercase text-slate-400">
-                    <tr><th className="px-3 py-4">Date</th><th className="px-3 py-4">Cleaner</th><th className="px-3 py-4">Method</th><th className="px-3 py-4">Reference</th><th className="px-3 py-4">Proof</th><th className="px-3 py-4 text-right">Amount</th></tr>
+                   <tr>
+  <th className="px-3 py-4">Date</th>
+  <th className="px-3 py-4">Cleaner</th>
+  <th className="px-3 py-4">Method</th>
+  <th className="px-3 py-4">Reference</th>
+  <th className="px-3 py-4">Proof</th>
+  <th className="px-3 py-4 text-right">Amount</th>
+  <th className="px-3 py-4 text-center">Actions</th>
+</tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {cleanerPayments.map((payment) => (
@@ -965,6 +1262,45 @@ export default function AccountingPage() {
                         <td className="px-3 py-4">{payment.reference_number || "—"}</td>
                         <td className="px-3 py-4"><ProofName name={payment.proof_file_name} path={payment.proof_path} /></td>
                         <td className="px-3 py-4 text-right font-bold">{money(payment.amount)}</td>
+                        <td className="px-3 py-4">
+  <div className="flex justify-center gap-2">
+    <button
+      type="button"
+      onClick={() =>
+        startEditingPayment({
+          id: payment.id,
+          kind: "cleaner",
+          label: payment.employee?.name || `Employee #${payment.employee_id}`,
+          amount: String(payment.amount),
+          paymentDate: payment.payment_date,
+          paymentMethod: payment.payment_method,
+          referenceNumber: payment.reference_number || "",
+          notes: payment.notes || "",
+        })
+      }
+      className="rounded-lg bg-blue-50 p-2 text-blue-700 hover:bg-blue-100"
+      title="Edit payment"
+    >
+      <Pencil className="h-4 w-4" />
+    </button>
+
+    <button
+      type="button"
+      disabled={saving}
+      onClick={() =>
+        void handleDeletePayment(
+          payment.id,
+          "cleaner",
+          payment.employee?.name || `Employee #${payment.employee_id}`
+        )
+      }
+      className="rounded-lg bg-red-50 p-2 text-red-600 hover:bg-red-100 disabled:opacity-50"
+      title="Delete payment"
+    >
+      <Trash2 className="h-4 w-4" />
+    </button>
+  </div>
+</td>
                       </tr>
                     ))}
                   </tbody>
