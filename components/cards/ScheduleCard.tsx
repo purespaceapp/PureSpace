@@ -1,9 +1,12 @@
+import { serviceTimeLabels } from "@/lib/communication-format";
+
 type ScheduleCardProps = {
   property: string;
   cleaner: string;
   date: string;
   checkout?: string;
 checkin?: string;
+  serviceType?: string | null;
   cleanerPay: number;
   companyCharge: number;
   status: string;
@@ -25,6 +28,7 @@ export default function ScheduleCard({
   date,
   checkout,
   checkin,
+  serviceType,
   cleanerPay,
   companyCharge,
   status,
@@ -35,6 +39,7 @@ export default function ScheduleCard({
   onEdit,
   onDelete,
 }: ScheduleCardProps) {
+  const [startLabel, endLabel] = serviceTimeLabels(serviceType);
   return (
     <div
   className={`rounded-2xl shadow-md border p-6 transition cursor-pointer ${
@@ -66,11 +71,11 @@ export default function ScheduleCard({
 </p>
 
 <p className="text-sm text-gray-500 mt-2">
-  🚪 Checkout: {checkout || "--"}
+  🕒 {startLabel}: {checkout || "--"}
 </p>
 
 <p className="text-sm text-gray-500">
-  🛎️ Check-in: {checkin || "--"}
+  🕒 {endLabel}: {checkin || "--"}
 </p>
 
           <p className="mt-3">

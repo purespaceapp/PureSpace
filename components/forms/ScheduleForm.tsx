@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { isActiveCleaner } from "@/lib/employee-status";
+import { serviceTimeLabels } from "@/lib/communication-format";
 import {
   saveSchedule,
   updateSchedule,
@@ -40,6 +42,12 @@ export default function ScheduleForm({
   onSaved,
   schedule,
 }: ScheduleFormProps) {
+  const activeEmployees = employees.filter(isActiveCleaner);
+  function inactiveOption(id: string) {
+    if (!id || activeEmployees.some(employee => String(employee.id) === id)) return null;
+    const employee = employees.find(item => String(item.id) === id);
+    return <option value={id} disabled>{employee?.name || "Former cleaner"} (Unavailable)</option>;
+  }
   const savedAssignments =
     schedule?.assignments ??
     schedule?.schedule_assignments ??
@@ -82,6 +90,8 @@ export default function ScheduleForm({
   const [serviceType, setServiceType] = useState(
     schedule?.service_type || "Airbnb Cleaning"
   );
+
+  const [startTimeLabel, endTimeLabel] = serviceTimeLabels(serviceType);
 
   const [billingType, setBillingType] = useState(
     schedule?.billing_type || "flat_rate"
@@ -397,7 +407,7 @@ export default function ScheduleForm({
           billingType === "hourly"
             ? Number(hourlyRate)
             : null,
-        status: "Scheduled",
+        status: schedule?.status || "Scheduled",
         notes,
       };
 
@@ -457,8 +467,24 @@ export default function ScheduleForm({
       </h2>
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <label className="text-sm font-semibold text-slate-700 md:col-span-2">
+          Service Type
+          <select
+            value={serviceType}
+            onChange={(e) => setServiceType(e.target.value)}
+            className="mt-1 w-full rounded-xl border p-3"
+          >
+            <option value="Airbnb Cleaning">Airbnb Cleaning</option>
+            <option value="Regular Cleaning">Regular Cleaning</option>
+            <option value="Deep Cleaning">Deep Cleaning</option>
+            <option value="Move-Out Cleaning">Move-Out Cleaning</option>
+            <option value="Office Cleaning">Office Cleaning</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+
         <label className="text-sm font-semibold text-slate-700">
-          Checkout Time
+          {startTimeLabel}
           <input
             type="time"
             value={checkoutTime}
@@ -468,7 +494,7 @@ export default function ScheduleForm({
         </label>
 
         <label className="text-sm font-semibold text-slate-700">
-          Check-in Time
+          {endTimeLabel}
           <input
             type="time"
             value={checkinTime}
@@ -476,6 +502,8 @@ export default function ScheduleForm({
             className="mt-1 w-full rounded-xl border p-3"
           />
         </label>
+
+        {schedule && startTimeLabel === "Service start" && <p className="md:col-span-2 text-xs text-slate-500">Confirm that the two previously saved times are the service start and end before sending reminders.</p>}
 
         <label className="text-sm font-semibold text-slate-700">
           Cleaning Date
@@ -527,22 +555,6 @@ export default function ScheduleForm({
                 {property.name}
               </option>
             ))}
-          </select>
-        </label>
-
-        <label className="text-sm font-semibold text-slate-700">
-          Service Type
-          <select
-            value={serviceType}
-            onChange={(e) => setServiceType(e.target.value)}
-            className="mt-1 w-full rounded-xl border p-3"
-          >
-            <option value="Airbnb Cleaning">Airbnb Cleaning</option>
-            <option value="Regular Cleaning">Regular Cleaning</option>
-            <option value="Deep Cleaning">Deep Cleaning</option>
-            <option value="Move-Out Cleaning">Move-Out Cleaning</option>
-            <option value="Office Cleaning">Office Cleaning</option>
-            <option value="Other">Other</option>
           </select>
         </label>
 
@@ -619,7 +631,8 @@ export default function ScheduleForm({
                     >
                       <option value="">Select Cleaner</option>
 
-                      {employees
+                      {inactiveOption(assignment.employee_id)}
+                      {activeEmployees
                         .filter(
                           (employee) =>
                             !assignments.some(
@@ -740,7 +753,8 @@ export default function ScheduleForm({
           >
             <option value="">Select Cleaner</option>
 
-            {employees.map((employee) => (
+            {inactiveOption(flatRateEmployeeId)}
+            {activeEmployees.map((employee) => (
               <option key={employee.id} value={employee.id}>
                 {employee.name}
               </option>

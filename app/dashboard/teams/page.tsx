@@ -1,6 +1,7 @@
 
 "use client";
 
+import { isActiveCleaner } from "@/lib/employee-status";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -399,6 +400,7 @@ export default function TeamManagementPage() {
 
   const availableEmployees = data.employees.filter(
     (employee) =>
+      isActiveCleaner(employee) &&
       !teamMembers.some((member) => member.employee_id === employee.id)
   );
 
@@ -412,9 +414,11 @@ export default function TeamManagementPage() {
     }
   );
 
-  const employeeName = (id: number) =>
-    data.employees.find((employee) => employee.id === id)?.name ||
-    "Unknown cleaner";
+  const employeeName = (id: number) => {
+    const employee = data.employees.find(item => item.id === id);
+    if (!employee) return "Unknown cleaner";
+    return employee.name + (!isActiveCleaner(employee) ? " (Archived)" : "");
+  };
 
   const propertyName = (id: number) =>
     data.properties.find((property) => property.id === id)?.name ||

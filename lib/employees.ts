@@ -81,19 +81,20 @@ export async function updateEmployee(
   return result.data;
 }
 
-export async function deleteEmployee(id: number) {
+export async function archiveEmployee(id: number) {
   const response = await fetch("/api/employees", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      action: "delete",
+      action: "archive",
       id,
     }),
   });
 
-  if (!response.ok) {
-    throw new Error("Unable to delete employee");
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.error || "Unable to archive cleaner.");
   }
 }

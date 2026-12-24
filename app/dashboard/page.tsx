@@ -20,6 +20,7 @@ import MaintenancePanel from "@/components/dashboard/MaintenancePanel";
 
 import { getProperties } from "@/lib/properties";
 import { getEmployees } from "@/lib/employees";
+import { isActiveCleaner } from "@/lib/employee-status";
 import { getSchedules } from "@/lib/schedule";
 import { getMaintenanceIssues } from "@/lib/maintenance";
 
@@ -159,7 +160,7 @@ export default function DashboardPage() {
                   Employees
                 </p>
                 <p className="mt-2 text-4xl font-black text-[#2E7BBE]">
-                  {employees.length}
+                  {employees.filter(isActiveCleaner).length}
                 </p>
                 <p className="mt-1 text-sm text-slate-500">
                   Active cleaners

@@ -256,7 +256,7 @@ export default function CleanerHomePage() {
               <div className="relative min-w-0 flex-1 sm:mt-7">
 
                 <h3 className="text-lg font-bold text-[#172A3F] sm:text-xl">
-                  Inventory
+                  Supplies Inventory
                 </h3>
 
                 <p className="mt-1 text-xs leading-5 text-slate-500 sm:mt-2 sm:text-sm sm:leading-6">
@@ -272,6 +272,18 @@ export default function CleanerHomePage() {
 
               </div>
 
+            </button>
+
+            <button
+              onClick={() => router.push("/cleaner/home-inventory")}
+              className="group relative flex min-h-[118px] w-full items-center gap-4 rounded-[24px] border border-slate-100 bg-white p-5 text-left shadow-[0_7px_25px_rgba(15,23,42,0.06)] sm:min-h-[250px] sm:block sm:rounded-[28px] sm:p-6"
+            >
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-[#2E7BBE]"><Package className="h-6 w-6 sm:h-7 sm:w-7" /></div>
+              <div className="min-w-0 flex-1 sm:mt-7">
+                <h3 className="text-lg font-bold text-[#172A3F] sm:text-xl">Home Inventory</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-500 sm:text-sm">Count household items and record missing or damaged items.</p>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#2E7BBE] sm:absolute sm:right-5 sm:top-5" />
             </button>
 
           </div>

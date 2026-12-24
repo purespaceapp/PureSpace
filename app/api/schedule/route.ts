@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { CleanerUnavailableError, requireAssignableCleaners } from "@/lib/active-cleaners-server";
+import { retainsCompletedHistory } from "@/lib/employee-status";
 import {
   requireOfficeOrTeamSession,
   requireOwnerSession,
@@ -297,10 +299,7 @@ async function canAccessSchedule(
   return Boolean(property);
 }
 
-async function saveAssignments(
-  scheduleId: number,
-  input: AssignmentInput[]
-) {
+function normalizeAssignments(input: AssignmentInput[]) {
   const normalized = input.map((assignment) => ({
     employee_id: Number(assignment.employee_id),
     hours_worked: Number(assignment.hours_worked),
@@ -337,34 +336,48 @@ async function saveAssignments(
     );
   }
 
-  if (employeeIds.length) {
-    const {
-      data: employees,
-      error: employeeError,
-    } = await supabaseAdmin
-      .from("employees")
-      .select("id, status")
-      .in("id", employeeIds);
+  return normalized;
+}
 
-    if (employeeError) throw employeeError;
+type ExistingSchedule = {
+  employee_id?: number | null;
+  property_id?: number | null;
+  cleaning_date?: string | null;
+  status?: string | null;
+};
 
-    const validIds = new Set(
-      (employees ?? [])
-        .filter(
-          (employee) => employee.status !== "Inactive"
-        )
-        .map((employee) => Number(employee.id))
-    );
+function assignedIds(schedule: ExistingSchedule, assignments: { employee_id: number }[]) {
+  return [
+    ...(schedule.employee_id == null ? [] : [Number(schedule.employee_id)]),
+    ...assignments.map(item => Number(item.employee_id)),
+  ];
+}
 
-    if (
-      employeeIds.some((id) => !validIds.has(id))
-    ) {
-      throw new Error(
-        "One or more selected cleaners are unavailable"
-      );
-    }
+async function validateScheduleCleaners(
+  next: ExistingSchedule,
+  assignments: AssignmentInput[] | undefined,
+  scheduleId?: number
+) {
+  if (scheduleId === undefined) {
+    await requireAssignableCleaners(assignedIds(next, assignments ?? []));
+    return;
   }
 
+  const [{ data: previous, error: scheduleError }, { data: existing, error: assignmentError }] =
+    await Promise.all([
+      supabaseAdmin.from("schedule").select("employee_id,property_id,cleaning_date,status").eq("id", scheduleId).single(),
+      supabaseAdmin.from("schedule_assignments").select("employee_id").eq("schedule_id", scheduleId),
+    ]);
+  if (scheduleError) throw scheduleError;
+  if (assignmentError) throw assignmentError;
+
+  const priorIds = assignedIds(previous, existing ?? []);
+  const nextIds = assignedIds({ ...previous, ...next }, assignments ?? existing ?? []);
+  const allowedHistoricalIds = retainsCompletedHistory(previous, next) ? priorIds : [];
+  await requireAssignableCleaners(nextIds.filter(id => !allowedHistoricalIds.includes(id)));
+}
+
+async function saveAssignments(scheduleId: number, normalized: AssignmentInput[]) {
   const { error: deleteError } = await supabaseAdmin
     .from("schedule_assignments")
     .delete()
@@ -568,6 +581,11 @@ export async function POST(request: Request) {
         );
       }
 
+      const assignments = Array.isArray(body.assignments)
+        ? normalizeAssignments(body.assignments)
+        : undefined;
+      await validateScheduleCleaners(body.schedule, assignments);
+      
       const { data, error } = await supabaseAdmin
         .from("schedule")
         .insert([body.schedule])
@@ -576,12 +594,9 @@ export async function POST(request: Request) {
 
       if (error) throw error;
 
-      if (Array.isArray(body.assignments)) {
+      if (assignments !== undefined) {
         try {
-          await saveAssignments(
-            data.id,
-            body.assignments
-          );
+          await saveAssignments(data.id, assignments);
         } catch (assignmentError) {
           await supabaseAdmin
             .from("schedule")
@@ -620,6 +635,11 @@ export async function POST(request: Request) {
         );
       }
 
+      const assignments = Array.isArray(body.assignments)
+        ? normalizeAssignments(body.assignments)
+        : undefined;
+      await validateScheduleCleaners(body.schedule, assignments, Number(body.id));
+      
       const { data, error } = await supabaseAdmin
         .from("schedule")
         .update(body.schedule)
@@ -629,11 +649,8 @@ export async function POST(request: Request) {
 
       if (error) throw error;
 
-      if (Array.isArray(body.assignments)) {
-        await saveAssignments(
-          data.id,
-          body.assignments
-        );
+      if (assignments !== undefined) {
+        await saveAssignments(data.id, assignments);
       }
 
       const [result] = await attachAssignments(
@@ -788,6 +805,19 @@ export async function POST(request: Request) {
           },
           { status: 400 }
         );
+      }
+
+      await requireAssignableCleaners([Number(body.employeeId)]);
+      // Bulk reassignment only updates the legacy primary cleaner. For
+      // individual assignment rows, use Edit Cleaning to save the whole team.
+      const { data: multiRows, error: lookupError } = await supabaseAdmin
+        .from("schedule_assignments").select("id").in("schedule_id", ids).limit(1);
+      if (lookupError) throw lookupError;
+      if (multiRows?.length) {
+        return NextResponse.json({
+          success: false,
+          error: "Use Edit Cleaning to reassign jobs with individual cleaner assignments."
+        }, { status: 409 });
       }
 
       const { error } = await supabaseAdmin
@@ -1214,6 +1244,9 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   } catch (error: any) {
+    if (error instanceof CleanerUnavailableError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 409 });
+    }
     console.error("Schedule API error:", error);
 
     return NextResponse.json(

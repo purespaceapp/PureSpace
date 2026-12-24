@@ -726,6 +726,13 @@ const renderCleanerSuppliesSection = () => (
                 Check your supplies before leaving
                 the property.
               </p>
+              <button
+                type="button"
+                onClick={() => router.push("/cleaner/home-inventory")}
+                className="mt-4 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#1F4E79]"
+              >
+                Home Inventory — plates, glasses, linens & more
+              </button>
 
             </div>
 

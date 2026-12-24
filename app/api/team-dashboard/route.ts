@@ -110,7 +110,7 @@ export async function GET() {
     if (employeeIds.length > 0) {
       const { data, error } = await supabaseAdmin
         .from("employees")
-        .select("id, name")
+        .select("id, name, status")
         .in("id", employeeIds)
         .order("name", { ascending: true });
 

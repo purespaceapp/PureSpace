@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CleanerUnavailableError, requireAssignableCleaners } from "@/lib/active-cleaners-server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireOfficeSession } from "@/lib/auth/authorization";
 
@@ -111,6 +112,8 @@ export async function POST(request: Request) {
         );
       }
 
+      await requireAssignableCleaners([employeeId]);
+
       const { error } = await supabaseAdmin
         .from("team_members")
         .upsert(
@@ -164,6 +167,9 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof CleanerUnavailableError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 409 });
+    }
     console.error("Team assignments POST exception:", error);
 
     return NextResponse.json(

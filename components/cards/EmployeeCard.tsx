@@ -1,3 +1,5 @@
+import { isActiveCleaner } from "@/lib/employee-status";
+
 type EmployeeCardProps = {
   id: number;
   name: string;
@@ -6,7 +8,7 @@ type EmployeeCardProps = {
   status: string;
   onView: () => void;
   onEdit: () => void;
-  onDelete: () => void;
+  onArchive?: () => void;
 };
 export default function EmployeeCard({
   id,
@@ -16,7 +18,7 @@ export default function EmployeeCard({
   status,
   onView,
   onEdit,
-  onDelete,
+  onArchive,
 }: EmployeeCardProps) {
   return (
     <div className="bg-white rounded-2xl shadow-md p-6 border">
@@ -34,7 +36,7 @@ export default function EmployeeCard({
         </div>
 
         <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-sm">
-          {status}
+          {isActiveCleaner({ status }) ? "Active" : "Archived"}
         </span>
 
       </div>
@@ -62,12 +64,14 @@ export default function EmployeeCard({
 >
   Edit
 </button>
-        <button
-  onClick={onDelete}
-  className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition"
->
-  Delete
-</button>
+        {isActiveCleaner({ status }) && onArchive && (
+          <button
+            onClick={onArchive}
+            className="bg-amber-100 text-amber-800 hover:bg-amber-200 px-4 py-2 rounded-lg transition"
+          >
+            Archive
+          </button>
+        )}
 
       </div>
 

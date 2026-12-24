@@ -18,6 +18,8 @@ import {
   LogOut,
   Wrench,
   Wallet,
+  MessageCircle,
+  Package,
 } from "lucide-react";
 
 interface DashboardLayoutProps {
@@ -157,6 +159,18 @@ export default function DashboardLayout({
               "/dashboard/schedule",
               "Schedule",
               <CalendarDays className="h-5 w-5" />
+            )}
+
+            {menuItem(
+              "/dashboard/communications",
+              "Communications",
+              <MessageCircle className="h-5 w-5" />
+            )}
+
+            {menuItem(
+              "/dashboard/home-inventory",
+              "Home Inventory",
+              <Package className="h-5 w-5" />
             )}
 
             {menuItem(

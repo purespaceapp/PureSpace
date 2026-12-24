@@ -1,19 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isActiveCleaner } from "@/lib/employee-status";
 
 import EmployeeCard from "@/components/cards/EmployeeCard";
 import EmployeeForm from "@/components/forms/EmployeeForm";
 
 import {
   getEmployees,
-  deleteEmployee,
+  archiveEmployee,
 } from "@/lib/employees";
 
 export default function TeamPage() {
 
   const [employees, setEmployees] = useState<any[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
 
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [showView, setShowView] = useState(false);
@@ -33,6 +35,10 @@ export default function TeamPage() {
     loadEmployees();
 
   }, []);
+
+  const activeEmployees = employees.filter(isActiveCleaner);
+  const archivedEmployees = employees.filter(employee => !isActiveCleaner(employee));
+  const visibleEmployees = showArchived ? archivedEmployees : activeEmployees;
 
   return (
 
@@ -66,25 +72,37 @@ export default function TeamPage() {
 
       </div>
 
+      <div className="mb-6 flex flex-wrap gap-2" aria-label="Cleaner status">
+        <button type="button" aria-pressed={!showArchived} onClick={() => setShowArchived(false)}
+          className={`rounded-xl border px-4 py-2 font-semibold ${!showArchived ? "bg-[#2E7BBE] text-white" : "bg-white text-slate-600"}`}>
+          Active ({activeEmployees.length})
+        </button>
+        <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(true)}
+          className={`rounded-xl border px-4 py-2 font-semibold ${showArchived ? "bg-[#2E7BBE] text-white" : "bg-white text-slate-600"}`}>
+          Archived ({archivedEmployees.length})
+        </button>
+      </div>
+      {showArchived && <p className="mb-4 text-sm text-slate-600">Archived cleaners cannot sign in or receive new assignments. Their cleaning and payment history is kept.</p>}
+
       <div className="grid gap-6">
 
-        {employees.length === 0 ? (
+        {visibleEmployees.length === 0 ? (
 
           <div className="bg-white rounded-3xl shadow-md p-16 text-center">
 
             <h2 className="text-2xl font-bold text-[#2E7BBE]">
-              No cleaners yet
+              {showArchived ? "No archived cleaners" : "No active cleaners"}
             </h2>
 
             <p className="text-gray-500 mt-3">
-              Click "Add Cleaner" to create your first employee.
+              {showArchived ? "Archived cleaners will appear here." : 'Click "Add Cleaner" to create a cleaner.'}
             </p>
 
           </div>
 
         ) : (
 
-          employees.map((employee) => (
+          visibleEmployees.map((employee) => (
 
             <EmployeeCard
               key={employee.id}
@@ -101,18 +119,17 @@ export default function TeamPage() {
                 setEditingEmployee(employee);
                 setShowForm(true);
               }}
-              onDelete={async () => {
-
+              onArchive={async () => {
                 const confirmed = confirm(
-                  `Delete "${employee.name}"?`
+                  `Archive "${employee.name}"? They will lose access and cannot receive new cleanings. Existing cleanings and payment history stay unchanged. Review any upcoming assignments and reassign them manually.`
                 );
-
                 if (!confirmed) return;
-
-                await deleteEmployee(employee.id);
-
-                await loadEmployees();
-
+                try {
+                  await archiveEmployee(employee.id);
+                  await loadEmployees();
+                } catch (error) {
+                  alert(error instanceof Error ? error.message : "Unable to archive cleaner.");
+                }
               }}
             />
 

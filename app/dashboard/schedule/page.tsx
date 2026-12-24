@@ -5,13 +5,14 @@ import ScheduleForm from "@/components/forms/ScheduleForm";
 
 import { getProperties } from "@/lib/properties";
 import { getEmployees } from "@/lib/employees";
+import { isActiveCleaner } from "@/lib/employee-status";
+import { serviceTimeLabels } from "@/lib/communication-format";
 
 import {
   deleteSchedule,
   completeSchedules,
   reassignSchedules,
   getSchedules,
-  getSchedulesByDate,
 } from "@/lib/schedule";
 
 import { getScheduleExtras } from "@/lib/extras";
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 export default function SchedulePage() {
   const [schedules, setSchedules] = useState<any[]>([]);
@@ -49,12 +51,6 @@ export default function SchedulePage() {
 
   const [newEmployeeId, setNewEmployeeId] =
     useState("");
-
-  const [whatsAppMessage, setWhatsAppMessage] =
-    useState<any[]>([]);
-
-  const [generatingWhatsApp, setGeneratingWhatsApp] =
-    useState(false);
 
   const [expandedCompleted, setExpandedCompleted] =
     useState<Record<number, boolean>>({});
@@ -106,64 +102,6 @@ export default function SchedulePage() {
         "Failed to load employees:",
         error
       );
-    }
-  }
-
-  /*
-   * Prepare WhatsApp messages for TOMORROW.
-   *
-   * Office can prepare and send the message
-   * one day before the cleaning.
-   */
-  async function generateWhatsAppMessage() {
-    try {
-      setGeneratingWhatsApp(true);
-
-      const tomorrow = new Date();
-
-      tomorrow.setDate(
-        tomorrow.getDate() + 1
-      );
-
-      const tomorrowDate =
-        new Intl.DateTimeFormat("en-CA", {
-          timeZone: "America/Toronto",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        })
-          .format(tomorrow)
-          .replace(/\//g, "-");
-
-      const jobs =
-        await getSchedulesByDate(
-          tomorrowDate
-        );
-const grouped = employees
-  .map((employee) => {
-    const employeeJobs = jobs.filter(
-      (job: any) => job.employee_id === employee.id
-    );
-
-    return {
-      employee,
-      jobs: employeeJobs,
-    };
-  })
-  .filter((group) => group.jobs.length > 0);
-
-      setWhatsAppMessage(grouped);
-    } catch (error) {
-      console.error(
-        "Failed to generate WhatsApp messages:",
-        error
-      );
-
-      alert(
-        "Failed to prepare WhatsApp messages."
-      );
-    } finally {
-      setGeneratingWhatsApp(false);
     }
   }
 
@@ -254,45 +192,18 @@ const grouped = employees
 
               {/* WHATSAPP */}
 
-              <button
-                onClick={
-                  generateWhatsAppMessage
-                }
-                disabled={
-                  generatingWhatsApp
-                }
-                className="group flex items-center justify-center gap-3 rounded-2xl border border-emerald-200 bg-white px-5 py-3.5 text-left shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
+              <Link
+                href="/dashboard/communications"
+                className="flex items-center justify-center gap-3 rounded-2xl border border-emerald-200 bg-white px-5 py-3.5 text-left shadow-sm hover:border-emerald-300"
               >
-
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-
-                  {generatingWhatsApp ? (
-                    <RefreshCw className="h-5 w-5 animate-spin" />
-                  ) : (
-                    <MessageCircle className="h-5 w-5" />
-                  )}
-
+                  <MessageCircle className="h-5 w-5" />
                 </div>
-
                 <div>
-
-                  <span className="block text-sm font-bold text-emerald-700">
-                    {generatingWhatsApp
-                      ? "Preparing..."
-                      : "Prepare Messages"}
-                  </span>
-
-                  <span className="block text-xs font-medium text-emerald-500">
-                    For tomorrow
-                  </span>
-
+                  <span className="block text-sm font-bold text-emerald-700">Prepare Messages</span>
+                  <span className="block text-xs font-medium text-emerald-500">WhatsApp & email reminders</span>
                 </div>
-
-                <span className="ml-2 text-lg text-emerald-300 transition-transform group-hover:translate-x-1">
-                  →
-                </span>
-
-              </button>
+              </Link>
 
               {/* ADD CLEANING */}
 
@@ -534,7 +445,7 @@ const grouped = employees
                           <div>
 
                             <h2 className="text-xl font-black text-slate-900">
-                              {employee.name}
+                              {employee.name}{!isActiveCleaner(employee) ? " (Archived)" : ""}
                             </h2>
 
                             <p className="mt-0.5 text-sm text-slate-500">
@@ -600,6 +511,7 @@ const grouped = employees
                                   date={schedule.cleaning_date}
                                   checkout={schedule.checkout_time}
                                   checkin={schedule.checkin_time}
+                                  serviceType={schedule.service_type}
                                   cleanerPay={schedule.cleaner_pay}
                                   companyCharge={schedule.company_charge}
                                   status={schedule.status}
@@ -1076,7 +988,7 @@ const grouped = employees
                 <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
 
                   <p className="text-[10px] font-bold uppercase tracking-wider text-blue-500">
-                    Checkout
+                    {serviceTimeLabels(viewingSchedule.service_type)[0]}
                   </p>
 
                   <p className="mt-1 text-xl font-black text-slate-900">
@@ -1089,7 +1001,7 @@ const grouped = employees
                 <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
 
                   <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-                    Check-in
+                    {serviceTimeLabels(viewingSchedule.service_type)[1]}
                   </p>
 
                   <p className="mt-1 text-xl font-black text-slate-900">
@@ -1419,7 +1331,7 @@ const grouped = employees
                     Choose Cleaner
                   </option>
 
-                  {employees.map(
+                  {employees.filter(isActiveCleaner).map(
                     (employee) => (
 
                       <option
@@ -1458,14 +1370,13 @@ const grouped = employees
                       return;
                     }
 
-                    await reassignSchedules(
-                      selectedSchedules,
-                      Number(
-                        newEmployeeId
-                      )
-                    );
-
-                    await loadSchedules();
+                    try {
+                      await reassignSchedules(selectedSchedules, Number(newEmployeeId));
+                      await loadSchedules();
+                    } catch (error) {
+                      alert(error instanceof Error ? error.message : "Unable to reassign cleanings.");
+                      return;
+                    }
 
                     setSelectedSchedules(
                       []
@@ -1488,221 +1399,6 @@ const grouped = employees
                 </button>
 
               </div>
-
-            </div>
-
-          </div>
-
-        </div>
-
-      )}
-
-      {/* ================================================== */}
-      {/* WHATSAPP MODAL                                    */}
-      {/* ================================================== */}
-
-      {whatsAppMessage.length >
-        0 && (
-
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
-
-          <div className="w-full max-w-3xl overflow-hidden rounded-[32px] bg-white shadow-2xl">
-
-            {/* HEADER */}
-
-            <div className="relative overflow-hidden bg-gradient-to-br from-[#168A5B] to-[#27B477] px-6 py-7 text-white sm:px-7">
-
-              <div className="absolute -right-16 -top-16 h-44 w-44 rounded-full bg-white/10" />
-
-              <div className="relative flex items-start justify-between gap-4">
-
-                <div>
-
-                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15">
-
-                    <MessageCircle className="h-5 w-5" />
-
-                  </div>
-
-                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-100">
-                    Cleaner Communication
-                  </p>
-
-                  <h2 className="mt-2 text-2xl font-black sm:text-3xl">
-                    Tomorrow's Messages
-                  </h2>
-
-                  <p className="mt-2 max-w-xl text-sm leading-6 text-emerald-50">
-                    Prepare the cleaning information
-                    today and send it to your cleaners
-                    before tomorrow's jobs.
-                  </p>
-
-                </div>
-
-                <button
-                  onClick={() =>
-                    setWhatsAppMessage([])
-                  }
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 transition hover:bg-white/20"
-                >
-
-                  <X className="h-5 w-5" />
-
-                </button>
-
-              </div>
-
-            </div>
-
-            {/* BODY */}
-
-            <div className="max-h-[60vh] space-y-4 overflow-y-auto bg-slate-50 p-5 sm:p-6">
-
-              {whatsAppMessage.map(
-                (group) => {
-
-                  const firstTime =
-                    group.jobs
-                      .map(
-                        (j: any) =>
-                          j.checkout_time
-                      )
-                      .filter(Boolean)
-                      .sort()[0] ||
-                    "--";
-
-                  const message =
-`🧹 TOMORROW'S SCHEDULE
-
-🕙 Start: ${firstTime}
-
-${group.jobs
-  .map((job: any) => {
-
-    const property =
-      properties.find(
-        (p) =>
-          p.id ===
-          job.property_id
-      );
-
-    return `${property?.name} (${job.checkout_time || "--"} / ${job.checkin_time || "--"})`;
-
-  })
-  .join("\n")}
-
-Thank you ${group.employee.name} 🙏✨`;
-
-                  return (
-
-                    <div
-                      key={
-                        group.employee.id
-                      }
-                      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-                    >
-
-                      {/* CLEANER */}
-
-                      <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
-
-                        <div className="flex items-center gap-3">
-
-                          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-lg">
-                            🧹
-                          </div>
-
-                          <div>
-
-                            <h3 className="font-bold text-slate-900">
-                              {
-                                group
-                                  .employee
-                                  .name
-                              }
-                            </h3>
-
-                            <p className="text-xs text-slate-500">
-                              {
-                                group.jobs
-                                  .length
-                              }{" "}
-                              {group.jobs
-                                .length ===
-                              1
-                                ? "property"
-                                : "properties"}
-                            </p>
-
-                          </div>
-
-                        </div>
-
-                        <span className="rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-bold text-emerald-700">
-                          Tomorrow
-                        </span>
-
-                      </div>
-
-                      {/* MESSAGE */}
-
-                      <div className="p-5">
-
-                        <div className="rounded-2xl bg-slate-50 p-4">
-
-                          <p className="whitespace-pre-line text-sm leading-6 text-slate-600">
-                            {message}
-                          </p>
-
-                        </div>
-
-                        <button
-                          onClick={() => {
-
-                            navigator.clipboard.writeText(
-                              message
-                            );
-
-                            alert(
-                              "Message copied!"
-                            );
-
-                          }}
-                          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#2E7BBE] py-3.5 text-sm font-bold text-white transition hover:bg-[#23649D]"
-                        >
-
-                          📋 Copy WhatsApp Message
-
-                        </button>
-
-                      </div>
-
-                    </div>
-
-                  );
-                }
-              )}
-
-            </div>
-
-            {/* FOOTER */}
-
-            <div className="flex flex-col gap-3 border-t border-slate-100 bg-white px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-
-              <p className="text-xs leading-5 text-slate-400">
-                Messages are prepared for
-                tomorrow's scheduled cleanings.
-              </p>
-
-              <button
-                onClick={() =>
-                  setWhatsAppMessage([])
-                }
-                className="rounded-xl bg-slate-100 px-5 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-200"
-              >
-                Done
-              </button>
 
             </div>
 

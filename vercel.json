@@ -1,9 +1,12 @@
-
 {
   "crons": [
     {
       "path": "/api/invoices/cron",
       "schedule": "0 5 1,15 * *"
+    },
+    {
+      "path": "/api/communications/cron",
+      "schedule": "0 22 * * *"
     }
   ]
 }

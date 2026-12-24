@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isActiveCleaner } from "@/lib/employee-status";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
@@ -68,6 +69,7 @@ type ScheduleItem = {
 type Employee = {
   id: number;
   name: string;
+  status?: string | null;
 };
 
 type DashboardData = {
@@ -811,7 +813,7 @@ export default function TeamDashboardPage() {
             <button
               onClick={openNewCleaning}
               disabled={
-                data.properties.length === 0 || data.employees.length === 0
+                data.properties.length === 0 || !data.employees.some(isActiveCleaner)
               }
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#2E7BBE] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#23649D] disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1062,7 +1064,7 @@ export default function TeamDashboardPage() {
                     className={inputClass}
                   >
                     <option value="">Select cleaner</option>
-                    {data.employees.map((employee) => (
+                    {data.employees.filter(isActiveCleaner).map((employee) => (
                       <option key={employee.id} value={employee.id}>
                         {employee.name}
                       </option>
@@ -1144,7 +1146,7 @@ export default function TeamDashboardPage() {
                           className={inputClass}
                         >
                           <option value="">Select cleaner</option>
-                          {data.employees.map((employee) => (
+                          {data.employees.filter(isActiveCleaner).map((employee) => (
                             <option
                               key={employee.id}
                               value={employee.id}

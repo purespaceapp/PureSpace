@@ -14,13 +14,9 @@ async function scheduleRequest(
     }),
   });
 
-  if (!response.ok) {
-    throw new Error("Schedule request failed");
-  }
-
   const result = await response.json();
 
-  if (!result.success) {
+  if (!response.ok || !result.success) {
     throw new Error(result.error || "Schedule request failed");
   }
 

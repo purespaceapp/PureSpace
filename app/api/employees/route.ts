@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { createSessionToken, sessionCookie } from "@/lib/auth/session";
+import { isActiveCleaner } from "@/lib/employee-status";
 import { requireOfficeSession } from "@/lib/auth/authorization";
 
 export async function POST(request: Request) {
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     if (action === "cleaner-list") {
       const { data, error } = await supabaseAdmin
         .from("employees")
-        .select("id, name")
+        .select("id, name, status")
         .order("name");
 
       if (error) {
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false }, { status: 500 });
       }
 
-      return NextResponse.json({ success: true, data: data ?? [] });
+      return NextResponse.json({ success: true, data: (data ?? []).filter(isActiveCleaner).map(({ id, name }) => ({ id, name })) });
     }
 
     if (action === "cleaner-login") {
@@ -147,21 +148,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, data });
     }
 
-    if (action === "delete") {
+    if (action === "archive" || action === "delete") {
       const employeeId = Number(body.id);
 
       if (!Number.isSafeInteger(employeeId) || employeeId <= 0) {
         return NextResponse.json({ success: false }, { status: 400 });
       }
 
-      const { error } = await supabaseAdmin
+      // Keep the original ID, pay history, and schedule relationships.
+      // The legacy "delete" action is deliberately non-destructive too.
+      const { data, error } = await supabaseAdmin
         .from("employees")
-        .delete()
-        .eq("id", employeeId);
+        .update({ status: "Inactive" })
+        .eq("id", employeeId)
+        .select("id")
+        .maybeSingle();
 
       if (error) {
-        console.error("Employee delete error:", error);
-        return NextResponse.json({ success: false }, { status: 500 });
+        console.error("Employee archive error:", error);
+        return NextResponse.json({ success: false, error: "Unable to archive cleaner." }, { status: 500 });
+      }
+      if (!data) {
+        return NextResponse.json({ success: false, error: "Cleaner not found." }, { status: 404 });
       }
 
       return NextResponse.json({ success: true });
