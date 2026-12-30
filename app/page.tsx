@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -338,6 +339,11 @@ export default function HomePage() {
 
         <footer className="flex flex-col items-center justify-between gap-3 border-t border-slate-200/70 py-5 text-xs text-slate-400 sm:flex-row">
           <p>© 2026 PureSpace Cleaning</p>
+
+          <nav aria-label="Privacy information" className="flex flex-wrap justify-center gap-x-4 gap-y-2 font-semibold text-[#146d75]">
+            <Link href="/privacy-policy" className="underline underline-offset-4">Privacy Policy</Link>
+            <Link href="/data-deletion" className="underline underline-offset-4">Data Deletion</Link>
+          </nav>
 
           <div className="flex items-center gap-2">
             <span className="h-1 w-1 rounded-full bg-slate-300" />
