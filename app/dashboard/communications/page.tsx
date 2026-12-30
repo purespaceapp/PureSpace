@@ -3,11 +3,35 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Mail, MessageCircle, RefreshCw, Copy, Send, Settings } from "lucide-react";
 import { torontoDate, type Channel, type Contact, type MessageDraft } from "@/lib/communication-format";
 
-type Delivery = { channel:Channel; recipient_id:number; status:string; error:string|null; updated_at:string; message:string; provider_id:string|null };
+type Delivery = { channel:Channel; recipient_id:number; status:string; error:string|null; updated_at:string; message:string; provider_id:string|null;wa_status?: "sent"|"delivered"|"read"|"failed"|null;wa_status_at?:string|null;wa_error_code?:number|null;wa_event_id?:string|null };
 type Draft = MessageDraft & {fingerprint:string;delivery:Delivery|null;changedAfterSend:boolean};
 type GmailTest = {address:string;date:string;status:"not_sent"|"sending"|"accepted"|"failed"|"uncertain"|"unavailable";error:string|null;updatedAt:string|null;retryAllowed:boolean};
-type Overview = { date:string; gmailTest:GmailTest|null; config:{whatsappReady:boolean;emailReady:boolean;emailProvider:"gmail"|"resend"|"unconfigured";whatsappApprovedCounts:number[];whatsappConfigChecks:Record<string,boolean>;autoWhatsApp:boolean;autoEmail:boolean;autoWhatsAppAllowed:boolean;autoEmailAllowed:boolean};contacts:Record<Channel,Contact[]>;drafts:Draft[];unmatchedCleaners:number[];unmatchedOwners:number[];deliveries:Delivery[] };
+type Overview = { date:string; gmailTest:GmailTest|null; config:{whatsappReady:boolean;emailReady:boolean;emailProvider:"gmail"|"resend"|"unconfigured";whatsappApprovedCounts:number[];whatsappConfigChecks:Record<string,boolean>;whatsappWebhookConfigured:boolean;autoWhatsApp:boolean;autoEmail:boolean;autoWhatsAppAllowed:boolean;autoEmailAllowed:boolean};contacts:Record<Channel,Contact[]>;drafts:Draft[];unmatchedCleaners:number[];unmatchedOwners:number[];deliveries:Delivery[] };
 
+type MetaHealth = {ok:boolean;reason?:string;senderSuffix?:string;status?:string;entities?:{type:string;status:string;codes:number[]}[]};
+function deliveryLabel(d:Delivery|null) {
+  if(!d)return "Not sent";
+  if(d.channel==="whatsapp"){
+    if(d.wa_status==="read")return "Read by recipient";
+    if(d.wa_status==="delivered")return "Delivered";
+    if(d.wa_status==="sent")return "Sent by Meta — awaiting delivery";
+    if(d.wa_status==="failed")return "Delivery failed";
+    if(d.status==="accepted")return "Accepted — delivery unconfirmed";
+  }
+  return d.status==="accepted"?"Accepted by provider":d.status;
+}
+function deliveryColor(d:Delivery|null) {
+  if(d?.wa_status==="failed"||d?.status==="failed")return "bg-red-100 text-red-800";
+  if(d?.wa_status==="delivered"||d?.wa_status==="read"||(d?.channel==="email"&&d?.status==="accepted"))return "bg-green-100 text-green-800";
+  if(d?.channel==="whatsapp"&&(d.status==="accepted"||d.wa_status==="sent"))return "bg-amber-100 text-amber-800";
+  return "bg-slate-100 text-slate-600";
+}
+function whatsappFailure(code:number|null|undefined) {
+  if(code===131042)return "Meta reported a payment or billing eligibility issue. Review billing before any follow-up.";
+  if(code===131026)return "Meta could not deliver to this recipient. Verify their WhatsApp number and account.";
+  if(code===131031)return "Meta reported an account restriction. Review WhatsApp Manager.";
+  return "Meta reported unsuccessful delivery. Review the error code before following up.";
+}
 async function api(payload:Record<string,unknown>) {
   const response=await fetch("/api/communications",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"});
   const body=await response.json();
@@ -38,6 +62,13 @@ export default function CommunicationsPage() {
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [showSettings,setShowSettings]=useState(false);
+  const [health,setHealth]=useState<MetaHealth|null>(null);
+  async function checkHealth() {
+    setBusy(true);setHealth(null);setError("");
+    try { setHealth(await api({action:"check-whatsapp-health"})); }
+    catch(e){setError(e instanceof Error?e.message:"Could not check Meta.");}
+    finally{setBusy(false);}
+  }
   const refresh=useCallback(async()=>{
     setBusy(true);setError("");
     try {setData(await api({action:"overview",date}));}
@@ -108,7 +139,7 @@ export default function CommunicationsPage() {
         <h2 className="font-bold text-slate-800">WhatsApp configuration check</h2>
         <p className="mt-1 text-sm text-slate-600">Check the missing or invalid settings in the active Production deployment. No tokens or credential values are shown.</p>
         <ul className="mt-3 space-y-2 text-xs sm:text-sm">
-          {Object.entries(current.config.whatsappConfigChecks).map(([name,valid])=><li key={name} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {Object.entries(current.config.whatsappConfigChecks??{}).map(([name,valid])=><li key={name} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <span className="break-all font-mono text-slate-700">{name}</span>
             <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${valid?"bg-green-100 text-green-800":"bg-amber-200 text-amber-900"}`}>{valid?"Configured":"Missing or invalid"}</span>
           </li>)}
@@ -116,8 +147,22 @@ export default function CommunicationsPage() {
         <p className="mt-3 text-xs text-slate-500">This checks configuration format only. A real test message is required to verify Meta authorization and receipt.</p>
       </div>}
       {ready&&channel==="whatsapp"&&<p className="mt-2 text-xs text-slate-500">English templates configured for {current?.config.whatsappApprovedCounts.join(", ")} cleaning(s) per message.</p>}
+      {ready&&channel==="whatsapp"&&<div className="mt-4 rounded-2xl border border-slate-200 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="font-bold text-[#1F4E79]">WhatsApp delivery tracking</h2>
+            <p className="mt-1 text-xs text-slate-600">{current?.config.whatsappWebhookConfigured?"Webhook credentials configured. Delivery is only confirmed by a real Meta status event.":"Webhook credentials are missing. Configure Meta callbacks before enabling automatic WhatsApp."}</p>
+          </div>
+          <button className={button} disabled={busy} onClick={()=>void checkHealth()}>Check Meta connection</button>
+        </div>
+        {health&&<div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
+          {health.ok?<><p className="font-semibold">Sender ending in {health.senderSuffix} · {health.status}</p>
+            {health.entities?.map((item,index)=><p className="mt-1 text-xs" key={index}>{item.type}: {item.status}{item.codes.length?` · Error codes: ${item.codes.join(", ")}`:""}</p>)}
+            <p className="mt-2 text-xs text-slate-600">This read-only check does not prove message delivery.</p>
+          </>:<p role="alert" className="text-red-800">{health.reason}</p>}
+        </div>}
+      </div>}
       <button className={button+" mt-3"} disabled={busy||(!automatic&&!autoAllowed)} onClick={()=>{if(automatic||confirm("Enable daily automatic sending for all recipients who have given permission?"))void perform({action:"automatic",channel,enabled:!automatic});}}>{automatic?"Turn automatic sending off":"Turn automatic sending on"}</button>
-      {ready&&!autoAllowed&&<p className="mt-2 text-xs text-amber-700">Automatic sending also requires explicit server authorization.</p>}
+      {ready&&!autoAllowed&&<p className="mt-2 text-xs text-amber-700">{channel==="whatsapp"&&!current?.config.whatsappWebhookConfigured?"Automatic WhatsApp requires webhook credentials and explicit server authorization.":"Automatic sending also requires explicit server authorization."}</p>}
       <p className="mt-1 text-xs text-slate-500">Automatic reminders use tomorrow’s schedule at 22:00 UTC (5 PM winter / 6 PM summer in Toronto). Changes made after dispatch require a separate follow-up.</p>
       <p className="mt-1 text-xs text-slate-500">Review existing non-Airbnb jobs before sending: their two stored times are shown as service start and end. Blank or invalid times remain unspecified.</p>
       {showSettings&&<div className="mt-5 max-h-80 overflow-y-auto divide-y divide-slate-100 border-t border-slate-100 pr-2">
@@ -132,20 +177,23 @@ export default function CommunicationsPage() {
     {current&&!drafts.length&&<div className="rounded-3xl border border-slate-200 bg-white p-8 text-center text-slate-500">No scheduled cleanings for these recipients on this date.</div>}
     <div className="grid gap-4 xl:grid-cols-2">
       {drafts.map(d=><article key={d.recipientId} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-black text-[#1F4E79]">{d.name}</h2><p className="text-sm text-slate-500">{d.address||"Missing contact"} · {d.scheduleIds.length} cleaning(s)</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${d.delivery?.status==="accepted"?"bg-green-100 text-green-800":"bg-slate-100 text-slate-600"}`}>{d.delivery?.status==="accepted"?"Accepted by provider":d.delivery?.status||"Not sent"}</span></div>
+        <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-black text-[#1F4E79]">{d.name}</h2><p className="text-sm text-slate-500">{d.address||"Missing contact"} · {d.scheduleIds.length} cleaning(s)</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${deliveryColor(d.delivery)}`}>{deliveryLabel(d.delivery)}</span></div>
         <MessagePreview message={d.copyMessage} channel={d.channel}/>
         {!d.enabled&&<p className="mt-3 text-xs text-amber-700">Recipient permission is off.</p>}
         {d.issue&&<p className="mt-3 text-xs text-amber-700">{d.issue}</p>}
         {d.delivery?.error&&<p className="mt-3 text-xs text-red-700">{d.delivery.error}</p>}
+        {d.delivery?.wa_status==="failed"&&<p role="alert" className="mt-3 text-sm text-red-800">{d.delivery.wa_error_code?`Meta error ${d.delivery.wa_error_code}. `:""}{whatsappFailure(d.delivery.wa_error_code)} The original attempt is preserved; no automatic retry.</p>}
+        {d.delivery?.channel==="whatsapp"&&d.delivery.status==="accepted"&&!d.delivery.wa_status&&<p className="mt-3 text-xs text-amber-700">Waiting for Meta's delivery status. Earlier attempts may not receive a callback retroactively. Do not resend without confirming the original outcome.</p>}
+        {d.delivery?.wa_status_at&&<p className="mt-2 text-xs text-slate-500">Meta status at {new Date(d.delivery.wa_status_at).toLocaleString("en-CA",{timeZone:"America/Toronto"})} (Toronto)</p>}
         {d.delivery?.status==="sending"||d.delivery?.status==="uncertain"?<p className="mt-3 text-xs text-amber-700">{isGmail?"Check Gmail Sent mail.":"Check the provider dashboard."} Sending again is blocked to prevent duplicates.</p>:null}
         {d.changedAfterSend&&<p className="mt-3 text-xs font-bold text-amber-700">The schedule or contact changed since the attempt. Review and follow up manually.</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button className={button} onClick={async()=>{try{await navigator.clipboard.writeText(d.copyMessage);setNotice("Message copied.");}catch{setError("Could not copy. Select the message text manually.");}}}><Copy className="mr-1 inline h-4 w-4"/>Copy</button>
           <button className="rounded-xl bg-[#2E7BBE] px-4 py-2 text-sm font-bold text-white disabled:opacity-40" disabled={busy||!ready||!d.enabled||!!d.issue||!!d.delivery||date<torontoDate()} onClick={()=>{if(confirm(`Send this exact message to ${d.name}?`))void perform({action:"send",channel,recipientId:d.recipientId,fingerprint:d.fingerprint});}}><Send className="mr-1 inline h-4 w-4"/>Send {channel==="whatsapp"?"WhatsApp":"email"}</button>
-          {d.delivery?.status==="failed"&&<button className={button} disabled={busy} onClick={()=>{if(confirm(isGmail?"Have you checked Gmail Sent mail and verified this message was NOT accepted?":"Have you verified in the provider dashboard that this message was NOT accepted?"))void perform({action:"reset-failed",channel,recipientId:d.recipientId,confirmed:true});}}>Clear failed attempt</button>}
+          {d.delivery?.status==="failed"&&!d.delivery.wa_event_id&&<button className={button} disabled={busy} onClick={()=>{if(confirm(isGmail?"Have you checked Gmail Sent mail and verified this message was NOT accepted?":"Have you verified in the provider dashboard that this message was NOT accepted?"))void perform({action:"reset-failed",channel,recipientId:d.recipientId,confirmed:true});}}>Clear failed attempt</button>}
         </div>
       </article>)}
     </div>
-    {!!current?.deliveries.filter(d=>d.channel===channel).length&&<section className="rounded-3xl border border-slate-200 bg-white p-5"><h2 className="font-black text-[#1F4E79]">Delivery history for this date</h2>{current.deliveries.filter(d=>d.channel===channel).map(d=><details key={d.recipient_id} className="mt-3 rounded-xl border border-slate-100 p-3 text-sm"><summary className="cursor-pointer font-semibold">{current.contacts[channel].find(c=>c.id===d.recipient_id)?.name||`Recipient #${d.recipient_id}`} · {d.status} · {new Date(d.updated_at).toLocaleString("en-CA",{timeZone:"America/Toronto"})}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-600">{d.message}</pre>{d.provider_id&&<p className="mt-2 break-all text-xs text-slate-500">Provider ID: {d.provider_id}</p>}</details>)}</section>}
+    {!!current?.deliveries.filter(d=>d.channel===channel).length&&<section className="rounded-3xl border border-slate-200 bg-white p-5"><h2 className="font-black text-[#1F4E79]">Delivery history for this date</h2>{current.deliveries.filter(d=>d.channel===channel).map(d=><details key={d.recipient_id} className="mt-3 rounded-xl border border-slate-100 p-3 text-sm"><summary className="cursor-pointer font-semibold">{current.contacts[channel].find(c=>c.id===d.recipient_id)?.name||`Recipient #${d.recipient_id}`} · {deliveryLabel(d)} · {new Date(d.wa_status_at||d.updated_at).toLocaleString("en-CA",{timeZone:"America/Toronto"})}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-600">{d.message}</pre>{(d.provider_id||d.wa_event_id)&&<p className="mt-2 break-all text-xs text-slate-500">Provider ID: {d.provider_id||d.wa_event_id}</p>}{d.wa_error_code&&<p className="mt-2 text-xs text-red-700">Meta error {d.wa_error_code}</p>}</details>)}</section>}
   </main>;
 }

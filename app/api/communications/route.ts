@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOfficeSession } from "@/lib/auth/authorization";
 import { supabaseAdmin as db } from "@/lib/supabaseAdmin";
-import { communicationOverview, sendCommunication, communicationConfig, sendGmailTest } from "@/lib/communications";
+import { communicationOverview, sendCommunication, communicationConfig, sendGmailTest, checkWhatsAppHealth } from "@/lib/communications";
 import { isDate, positiveId, torontoDate, phoneNumber } from "@/lib/communication-format";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +10,7 @@ export async function POST(request: Request) {
   try {
     if (!await requireOfficeSession()) return fail("Unauthorized",401);
     const body = await request.json();
+    if(body.action==="check-whatsapp-health") return NextResponse.json({success:true,data:await checkWhatsAppHealth()});
     if (body.action==="test-email") {
       const origin=request.headers.get("origin");
       if (request.headers.get("sec-fetch-site")==="cross-site" || (origin && origin!==new URL(request.url).origin) ||
@@ -62,7 +63,11 @@ export async function POST(request: Request) {
     }
     // Only explicitly rejected attempts may be reset after office verifies non-delivery.
     if (body.action==="reset-failed" && body.confirmed===true) {
-      const {error} = await db.from("communication_deliveries").delete().eq("channel",channel).eq("recipient_id",id).eq("cleaning_date",date).eq("status","failed");
+      let reset = db.from("communication_deliveries").delete().eq("channel",channel).eq("recipient_id",id).eq("cleaning_date",date).eq("status","failed");
+      // A signed callback represents a real provider attempt, even if an
+      // asynchronous status raced with the original HTTP response.
+      if(channel==="whatsapp") reset=reset.is("wa_event_id",null);
+      const {error}=await reset;
       if (error) throw error;
       return NextResponse.json({success:true});
     }

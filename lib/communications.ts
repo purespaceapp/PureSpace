@@ -136,10 +136,40 @@ export function communicationConfig() {
   const whatsappLanguage=settings.language;
   const whatsappApprovedCounts=settings.approvedCounts;
   const whatsappConfigChecks=settings.checks;
+  const whatsappWebhookConfigured=Boolean(process.env.WHATSAPP_APP_SECRET?.trim() &&
+    /^\d+$/.test(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim()||"") &&
+    (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim().length??0)>=32);
   const selectedEmailProvider = process.env.OWNER_EMAIL_PROVIDER?.trim() || "resend";
   const emailProvider = selectedEmailProvider === "gmail" || selectedEmailProvider === "resend" ? selectedEmailProvider : "unconfigured";
   const emailReady = emailProvider === "gmail" ? Boolean(gmailCredentials()) : emailProvider === "resend" && Boolean(process.env.RESEND_API_KEY && process.env.REMINDER_FROM_EMAIL);
-  return { whatsappReady, whatsappLanguage, emailReady, emailProvider, whatsappApprovedCounts, whatsappConfigChecks, autoWhatsAppAllowed: whatsappReady && process.env.AUTO_WHATSAPP_ENABLED === "true", autoEmailAllowed: emailReady && process.env.AUTO_OWNER_EMAIL_ENABLED === "true" };
+  return { whatsappReady, whatsappLanguage, emailReady, emailProvider, whatsappApprovedCounts, whatsappConfigChecks, whatsappWebhookConfigured, autoWhatsAppAllowed: whatsappReady && whatsappWebhookConfigured && process.env.AUTO_WHATSAPP_ENABLED === "true", autoEmailAllowed: emailReady && process.env.AUTO_OWNER_EMAIL_ENABLED === "true" };
+}
+// Read-only Meta check. Does not open conversations or send any messages.
+export async function checkWhatsAppHealth() {
+  const settings=whatsappSettings();
+  if (!settings.ready) return {ok:false,reason:"WhatsApp configuration is incomplete."};
+  const allowed=["AVAILABLE","LIMITED","BLOCKED"];
+  const safeStatus=(value:unknown)=>typeof value==="string"&&allowed.includes(value)?value:"UNKNOWN";
+  try {
+    const response=await fetch(`https://graph.facebook.com/${settings.graphVersion}/${settings.phoneNumberId}?fields=display_phone_number,health_status`,{
+      method:"GET",headers:{Authorization:`Bearer ${settings.accessToken}`},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000),
+    });
+    const result=await response.json().catch(()=>null);
+    if (!response.ok) {
+      const code=Number.isSafeInteger(result?.error?.code)?result.error.code:null;
+      return {ok:false,reason:`Meta HTTP ${response.status}${code!==null?` (code ${code})`:""}. No message was sent.`};
+    }
+    const health=result?.health_status;
+    const suffix=typeof result?.display_phone_number==="string"?result.display_phone_number.replace(/\D/g,"").slice(-4):"";
+    const entities=Array.isArray(health?.entities)?health.entities.slice(0,20).map((item: {entity_type?:unknown;can_send_message?:unknown;errors?:unknown})=>({
+      type:typeof item?.entity_type==="string"&&["PHONE_NUMBER","WABA","BUSINESS","APP","MESSAGE_TEMPLATE","MESSAGING_ACCOUNT"].includes(item.entity_type)?item.entity_type:"OTHER",
+      status:safeStatus(item?.can_send_message),
+      codes:Array.isArray(item?.errors)?item.errors.slice(0,20).map((error)=>Number(error?.error_code??error?.code)).filter((code)=>Number.isSafeInteger(code)&&code>0&&code<=2147483647):[],
+    })):[];
+    return {ok:true,senderSuffix:/^\d{4}$/.test(suffix)?suffix:"unknown",status:safeStatus(health?.can_send_message),entities};
+  } catch {
+    return {ok:false,reason:"Meta health response unavailable. No message was sent."};
+  }
 }
 // ID 0 is reserved exclusively for internal tests. Real recipients are positive
 // IDs; the existing delivery uniqueness constraint prevents concurrent tests.
@@ -229,7 +259,7 @@ export async function communicationOverview(date: string) {
     db.from("employees").select("id, name, phone, status").order("name"),
     db.from("owners").select("id, name, email").order("name"),
     db.from("communication_preferences").select("channel, recipient_id, enabled, recipient_address"),
-    db.from("communication_deliveries").select("channel, recipient_id, status, provider_id, error, updated_at, message, recipient_address, schedule_ids").eq("cleaning_date",date),
+    db.from("communication_deliveries").select("channel, recipient_id, status, provider_id, error, updated_at, message, recipient_address, schedule_ids, wa_status, wa_status_at, wa_error_code, wa_event_id").eq("cleaning_date",date),
     db.from("communication_settings").select("channel,auto_enabled"),
   ]);
   for (const result of [scheduleResult,propertyResult,employeeResult,ownerResult,prefsResult,deliveryResult,settingsResult]) {
@@ -247,7 +277,12 @@ export async function communicationOverview(date: string) {
     assignments = (result.data ?? []) as Assignment[];
   }
   const prefs = prefsResult.data ?? [];
-  const deliveries = (deliveryResult.data ?? []).filter(d=>Number(d.recipient_id)>0);
+  const deliveries = (deliveryResult.data ?? []).filter(d=>Number(d.recipient_id)>0).map(d=>{
+    // Only display an event linked to this precise Meta message. A signed early
+    // callback can also resolve an uncertain POST with no returned provider ID.
+    const matched=d.channel==="whatsapp" && d.wa_event_id && (!d.provider_id||d.wa_event_id===d.provider_id);
+    return {...d,wa_status:matched?d.wa_status:null,wa_status_at:matched?d.wa_status_at:null,wa_error_code:matched?d.wa_error_code:null,wa_event_id:matched?d.wa_event_id:null};
+  });
   function enabled(channel: Channel,id: number,address:string) {
     const normalized=channel==="whatsapp"?phoneNumber(address):address.trim().toLowerCase();
     return Boolean(normalized && prefs.some(p=>p.channel===channel && Number(p.recipient_id)===id && p.enabled && p.recipient_address===normalized));
@@ -339,7 +374,7 @@ export async function sendCommunication(draft: Draft, automatic=false) {
       const settings = whatsapp ? whatsappSettings() : null;
       const url = settings ? `https://graph.facebook.com/${settings.graphVersion}/${settings.phoneNumberId}/messages` : "https://api.resend.com/emails";
       const body = whatsapp ? {
-        messaging_product:"whatsapp", to:draft.address.slice(1), type:"template", template:{
+        messaging_product:"whatsapp", to:draft.address.slice(1), type:"template", biz_opaque_callback_data:`purespace-delivery:${row.id}`, template:{
           name:draft.templateName, language:{code:config.whatsappLanguage}, components:[{type:"body",parameters:draft.parameters.map(value=>({type:"text",text:value}))}]
         }
       } : {from:process.env.REMINDER_FROM_EMAIL,to:[draft.address],subject:`PURESPACE | Cleaning reminder – ${draft.date}`,text:draft.message};
