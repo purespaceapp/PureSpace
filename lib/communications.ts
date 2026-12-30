@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { supabaseAdmin as db } from "@/lib/supabaseAdmin";
-import { assignedEmployees, makeDraft, phoneNumber, schedulesWithUnavailableCleaners, approvedWhatsAppCounts, whatsappTemplateName, type Assignment, type Channel, type Cleaning, type CleaningProperty, type Contact, type MessageDraft } from "@/lib/communication-format";
+import { assignedEmployees, makeDraft, phoneNumber, torontoDate, schedulesWithUnavailableCleaners, approvedWhatsAppCounts, whatsappTemplateName, type Assignment, type Channel, type Cleaning, type CleaningProperty, type Contact, type MessageDraft } from "@/lib/communication-format";
 
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 
@@ -34,11 +34,11 @@ function gmailCredentials() {
 
 // Prepare a UTF-8 plain-text email. All headers are fixed or validated,
 // and the body is encoded separately before Gmail's outer base64url encoding.
-function gmailRaw(sender: string, to: string, date: string, message: string) {
+function gmailRaw(sender: string, to: string, date: string, message: string, testEmail = false) {
   if (!validGmailAddress(sender) || !validGmailAddress(to) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error("Invalid email envelope.");
   }
-  const subject = Buffer.from(`PURESPACE | Cleaning reminder – ${date}`, "utf8").toString("base64");
+  const subject = Buffer.from(testEmail ? "PURESPACE | Gmail connection test" : `PURESPACE | Cleaning reminder – ${date}`, "utf8").toString("base64");
   const body = Buffer.from(message.replace(/\r\n|\r|\n/g, "\r\n"), "utf8").toString("base64");
   const mime = [
     `From: PureSpace Cleaning <${sender}>`,
@@ -54,14 +54,14 @@ function gmailRaw(sender: string, to: string, date: string, message: string) {
   return Buffer.from(mime, "utf8").toString("base64url");
 }
 
-async function sendGmailReminder(draft: MessageDraft): Promise<ProviderResult> {
+async function sendGmailReminder(draft: Pick<MessageDraft, "address" | "date" | "message">, testEmail = false): Promise<ProviderResult> {
   const credentials = gmailCredentials();
   const failed = (errorMessage: string): ProviderResult => ({status:"failed",providerId:null,errorMessage});
   const uncertain = (errorMessage: string): ProviderResult => ({status:"uncertain",providerId:null,errorMessage});
   if (!credentials) return failed("Gmail configuration is incomplete. No email was sent.");
   let raw: string;
   try {
-    raw = gmailRaw(credentials.sender, draft.address, draft.date, draft.message);
+    raw = gmailRaw(credentials.sender, draft.address, draft.date, draft.message, testEmail);
   } catch {
     return failed("Invalid Gmail email envelope. No email was sent.");
   }
@@ -111,15 +111,113 @@ async function sendGmailReminder(draft: MessageDraft): Promise<ProviderResult> {
   }
 }
 
+// Keep actual credentials server-only. Configuration diagnostics expose only
+// variable names and booleans, never their contents or token-derived values.
+function whatsappSettings() {
+  const accessToken=process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "";
+  const phoneNumberId=process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "";
+  const graphVersion=process.env.WHATSAPP_GRAPH_VERSION?.trim() || "";
+  const requestedLanguage=process.env.WHATSAPP_SERVICE_TEMPLATE_LANGUAGE?.trim() || "en_US";
+  const approvedCounts=approvedWhatsAppCounts(process.env.WHATSAPP_APPROVED_SERVICE_COUNTS);
+  const languageValid=["en","en_US","en_GB"].includes(requestedLanguage);
+  const checks={
+    WHATSAPP_ACCESS_TOKEN:Boolean(accessToken && !/\s/.test(accessToken)),
+    WHATSAPP_PHONE_NUMBER_ID:/^\d+$/.test(phoneNumberId),
+    WHATSAPP_GRAPH_VERSION:/^v\d+\.\d+$/.test(graphVersion),
+    WHATSAPP_SERVICE_TEMPLATE_LANGUAGE:languageValid,
+    WHATSAPP_APPROVED_SERVICE_COUNTS:approvedCounts.length>0,
+  };
+  return {accessToken,phoneNumberId,graphVersion,language:languageValid?requestedLanguage:"unconfigured",approvedCounts,checks,ready:Object.values(checks).every(Boolean)};
+}
+
 export function communicationConfig() {
-  const whatsappApprovedCounts = approvedWhatsAppCounts(process.env.WHATSAPP_APPROVED_SERVICE_COUNTS);
-  const whatsappLanguage = process.env.WHATSAPP_SERVICE_TEMPLATE_LANGUAGE || "en_US";
-  const whatsappReady = Boolean(["en", "en_US", "en_GB"].includes(whatsappLanguage) && process.env.WHATSAPP_ACCESS_TOKEN && /^\d+$/.test(process.env.WHATSAPP_PHONE_NUMBER_ID || "") && /^v\d+\.\d+$/.test(process.env.WHATSAPP_GRAPH_VERSION || "") && whatsappApprovedCounts.length);
+  const settings=whatsappSettings();
+  const whatsappReady=settings.ready;
+  const whatsappLanguage=settings.language;
+  const whatsappApprovedCounts=settings.approvedCounts;
+  const whatsappConfigChecks=settings.checks;
   const selectedEmailProvider = process.env.OWNER_EMAIL_PROVIDER?.trim() || "resend";
   const emailProvider = selectedEmailProvider === "gmail" || selectedEmailProvider === "resend" ? selectedEmailProvider : "unconfigured";
   const emailReady = emailProvider === "gmail" ? Boolean(gmailCredentials()) : emailProvider === "resend" && Boolean(process.env.RESEND_API_KEY && process.env.REMINDER_FROM_EMAIL);
-  return { whatsappReady, whatsappLanguage, emailReady, emailProvider, whatsappApprovedCounts, autoWhatsAppAllowed: whatsappReady && process.env.AUTO_WHATSAPP_ENABLED === "true", autoEmailAllowed: emailReady && process.env.AUTO_OWNER_EMAIL_ENABLED === "true" };
+  return { whatsappReady, whatsappLanguage, emailReady, emailProvider, whatsappApprovedCounts, whatsappConfigChecks, autoWhatsAppAllowed: whatsappReady && process.env.AUTO_WHATSAPP_ENABLED === "true", autoEmailAllowed: emailReady && process.env.AUTO_OWNER_EMAIL_ENABLED === "true" };
 }
+// ID 0 is reserved exclusively for internal tests. Real recipients are positive
+// IDs; the existing delivery uniqueness constraint prevents concurrent tests.
+// No owner, property, schedule, invoice, or preference row is created.
+const GMAIL_TEST_RECIPIENT_ID = 0;
+const GMAIL_TEST_RETRY_DELAY_MS = 60_000;
+type GmailTestInfo = {
+  address: string;
+  date: string;
+  status: "not_sent" | "sending" | "accepted" | "failed" | "uncertain" | "unavailable";
+  error: string | null;
+  updatedAt: string | null;
+  retryAllowed: boolean;
+};
+
+async function gmailTestInfo(): Promise<GmailTestInfo | null> {
+  const credentials = gmailCredentials();
+  if (communicationConfig().emailProvider !== "gmail" || !credentials) return null;
+  const date = torontoDate();
+  const info: GmailTestInfo = {address:credentials.sender,date,status:"not_sent",error:null,updatedAt:null,retryAllowed:false};
+  try {
+    const {data,error}=await db.from("communication_deliveries")
+      .select("status,error,updated_at,recipient_address")
+      .eq("channel","email").eq("recipient_id",GMAIL_TEST_RECIPIENT_ID).eq("cleaning_date",date).maybeSingle();
+    if (error) throw error;
+    if (!data) return info;
+    if (!["sending","accepted","failed","uncertain"].includes(data.status)) throw new Error("Invalid test status.");
+    return {
+      ...info,status:data.status as GmailTestInfo["status"],error:data.error??null,updatedAt:data.updated_at,
+      retryAllowed:data.status==="failed" && Date.now()-new Date(data.updated_at).getTime()>=GMAIL_TEST_RETRY_DELAY_MS,
+    };
+  } catch {
+    // A diagnostic read failure must not block normal owner reminders.
+    return {...info,status:"unavailable",error:"Test history is unavailable. Refresh before sending."};
+  }
+}
+
+export async function sendGmailTest(expectedAddress: unknown, confirmed: boolean, retryFailed = false) {
+  const skipped = (reason: string) => ({status:"skipped",reason});
+  const credentials = gmailCredentials();
+  if (!confirmed) return skipped("Confirm the internal test first.");
+  if (communicationConfig().emailProvider !== "gmail" || !credentials) return skipped("Gmail is not configured.");
+  if (expectedAddress !== credentials.sender) return skipped("The configured Gmail address changed. Refresh and confirm again.");
+
+  // Ignore the calendar date, any recipient ID and any user-provided message.
+  // The configured business Gmail is both sender and sole destination.
+  const address = credentials.sender;
+  const date = torontoDate();
+  const message = "Hello PureSpace Team,\n\nThis is an internal test of your Gmail connection in PureSpace Communications.\n\nNo customer reminder or cleaning was created. Automatic sending settings have not been changed.\n\nThank you,\nPureSpace Cleaning";
+  const attempt={channel:"email",recipient_id:GMAIL_TEST_RECIPIENT_ID,cleaning_date:date,recipient_address:address,schedule_ids:[],message,status:"sending"};
+  const reserved=await db.from("communication_deliveries").insert(attempt).select("id").single();
+  let id=reserved.data?.id;
+  if (reserved.error?.code==="23505") {
+    if (!retryFailed) return skipped("A test attempt already exists for today. Refresh to check its status.");
+    // Only a definitively failed attempt can be reclaimed, after a cooldown.
+    // The state change is atomic, so two staff members cannot reclaim it twice.
+    const reclaimed=await db.from("communication_deliveries").update({
+      recipient_address:address,message,status:"sending",provider_id:null,error:null,updated_at:new Date().toISOString(),
+    }).eq("channel","email").eq("recipient_id",GMAIL_TEST_RECIPIENT_ID).eq("cleaning_date",date)
+      .eq("status","failed").lt("updated_at",new Date(Date.now()-GMAIL_TEST_RETRY_DELAY_MS).toISOString()).select("id").maybeSingle();
+    if (reclaimed.error) throw new Error("Could not reserve the Gmail test retry.");
+    if (!reclaimed.data) return skipped("This test cannot be retried yet. Check its status and Gmail Sent mail; wait one minute after a confirmed failure.");
+    id=reclaimed.data.id;
+  } else if (reserved.error || !id) {
+    throw new Error("Could not reserve the internal Gmail test.");
+  }
+
+  const result=await sendGmailReminder({address,date,message},true);
+  const {error}=await db.from("communication_deliveries").update({
+    status:result.status,provider_id:result.providerId,error:result.errorMessage,updated_at:new Date().toISOString(),
+  }).eq("id",id).eq("recipient_id",GMAIL_TEST_RECIPIENT_ID).eq("channel","email");
+  if (error) throw new Error("Could not record the Gmail test result. Check Gmail before trying again.");
+  return {
+    status:result.status,
+    reason:result.status==="accepted" ? "Gmail accepted the internal test. Check your business Inbox or Sent mail to confirm receipt." : result.errorMessage,
+  };
+}
+
 function fingerprint(draft: MessageDraft) {
   return createHash("sha256").update(JSON.stringify([draft.channel,draft.recipientId,draft.address,draft.date,draft.scheduleIds,draft.message,draft.templateName,draft.parameters])).digest("hex");
 }
@@ -149,7 +247,7 @@ export async function communicationOverview(date: string) {
     assignments = (result.data ?? []) as Assignment[];
   }
   const prefs = prefsResult.data ?? [];
-  const deliveries = deliveryResult.data ?? [];
+  const deliveries = (deliveryResult.data ?? []).filter(d=>Number(d.recipient_id)>0);
   function enabled(channel: Channel,id: number,address:string) {
     const normalized=channel==="whatsapp"?phoneNumber(address):address.trim().toLowerCase();
     return Boolean(normalized && prefs.some(p=>p.channel===channel && Number(p.recipient_id)===id && p.enabled && p.recipient_address===normalized));
@@ -182,7 +280,7 @@ export async function communicationOverview(date: string) {
   const unmatchedOwners = schedules.filter(s=>!properties.some(p=>Number(p.id)===Number(s.property_id) && owners.some(o=>o.id===Number(p.owner_id)))).map(s=>s.id);
   const providerConfig=communicationConfig();
   const config={...providerConfig, autoWhatsApp:providerConfig.autoWhatsAppAllowed && Boolean(settingsResult.data?.find(s=>s.channel==="whatsapp")?.auto_enabled), autoEmail:providerConfig.autoEmailAllowed && Boolean(settingsResult.data?.find(s=>s.channel==="email")?.auto_enabled)};
-  return {date, config, contacts:{whatsapp:cleaners,email:owners}, unmatchedCleaners, unmatchedOwners,
+  return {date, config, gmailTest:await gmailTestInfo(), contacts:{whatsapp:cleaners,email:owners}, unmatchedCleaners, unmatchedOwners,
     drafts:drafts.map(d=>{
       const delivery = deliveries.find(x=>x.channel===d.channel && Number(x.recipient_id)===d.recipientId);
       return {...d,fingerprint:fingerprint(d),delivery:delivery??null,changedAfterSend:Boolean(delivery && (delivery.message!==d.message || delivery.recipient_address!==d.address || JSON.stringify(delivery.schedule_ids)!==JSON.stringify(d.scheduleIds)))};
@@ -238,17 +336,18 @@ export async function sendCommunication(draft: Draft, automatic=false) {
       ({status,providerId,errorMessage}=await sendGmailReminder(draft));
     } else {
       const whatsapp = draft.channel==="whatsapp";
-      const url = whatsapp ? `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages` : "https://api.resend.com/emails";
+      const settings = whatsapp ? whatsappSettings() : null;
+      const url = settings ? `https://graph.facebook.com/${settings.graphVersion}/${settings.phoneNumberId}/messages` : "https://api.resend.com/emails";
       const body = whatsapp ? {
         messaging_product:"whatsapp", to:draft.address.slice(1), type:"template", template:{
           name:draft.templateName, language:{code:config.whatsappLanguage}, components:[{type:"body",parameters:draft.parameters.map(value=>({type:"text",text:value}))}]
         }
       } : {from:process.env.REMINDER_FROM_EMAIL,to:[draft.address],subject:`PURESPACE | Cleaning reminder – ${draft.date}`,text:draft.message};
       const response = await fetch(url,{method:"POST",headers:{
-        Authorization:`Bearer ${whatsapp ? process.env.WHATSAPP_ACCESS_TOKEN : process.env.RESEND_API_KEY}`,
+        Authorization:`Bearer ${settings ? settings.accessToken : process.env.RESEND_API_KEY}`,
         "Content-Type":"application/json",
         ...(!whatsapp ? {"Idempotency-Key":`purespace-owner-${draft.recipientId}-${draft.date}`} : {}),
-      },body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+      },body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(12000)});
       const result = await response.json().catch(()=>null);
       if (response.ok) {
         providerId = whatsapp ? result?.messages?.[0]?.id ?? null : result?.id ?? null;

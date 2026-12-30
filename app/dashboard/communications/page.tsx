@@ -5,7 +5,8 @@ import { torontoDate, type Channel, type Contact, type MessageDraft } from "@/li
 
 type Delivery = { channel:Channel; recipient_id:number; status:string; error:string|null; updated_at:string; message:string; provider_id:string|null };
 type Draft = MessageDraft & {fingerprint:string;delivery:Delivery|null;changedAfterSend:boolean};
-type Overview = { date:string; config:{whatsappReady:boolean;emailReady:boolean;emailProvider:"gmail"|"resend"|"unconfigured";whatsappApprovedCounts:number[];autoWhatsApp:boolean;autoEmail:boolean;autoWhatsAppAllowed:boolean;autoEmailAllowed:boolean};contacts:Record<Channel,Contact[]>;drafts:Draft[];unmatchedCleaners:number[];unmatchedOwners:number[];deliveries:Delivery[] };
+type GmailTest = {address:string;date:string;status:"not_sent"|"sending"|"accepted"|"failed"|"uncertain"|"unavailable";error:string|null;updatedAt:string|null;retryAllowed:boolean};
+type Overview = { date:string; gmailTest:GmailTest|null; config:{whatsappReady:boolean;emailReady:boolean;emailProvider:"gmail"|"resend"|"unconfigured";whatsappApprovedCounts:number[];whatsappConfigChecks:Record<string,boolean>;autoWhatsApp:boolean;autoEmail:boolean;autoWhatsAppAllowed:boolean;autoEmailAllowed:boolean};contacts:Record<Channel,Contact[]>;drafts:Draft[];unmatchedCleaners:number[];unmatchedOwners:number[];deliveries:Delivery[] };
 
 async function api(payload:Record<string,unknown>) {
   const response=await fetch("/api/communications",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"});
@@ -60,6 +61,7 @@ export default function CommunicationsPage() {
   const automatic=channel==="whatsapp"?current?.config.autoWhatsApp:current?.config.autoEmail;
   const autoAllowed=channel==="whatsapp"?current?.config.autoWhatsAppAllowed:current?.config.autoEmailAllowed;
   const isGmail=channel==="email"&&current?.config.emailProvider==="gmail";
+  const gmailTest=current?.gmailTest;
   const missing=channel==="whatsapp"?current?.unmatchedCleaners:current?.unmatchedOwners;
   return <main className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
     <header className="flex flex-wrap items-start justify-between gap-4">
@@ -81,7 +83,38 @@ export default function CommunicationsPage() {
         <span className={`rounded-full px-3 py-1 font-semibold ${automatic?"bg-green-100 text-green-800":"bg-slate-100 text-slate-700"}`}>Automatic sending: {automatic?"On":"Off"}</span>
       </div>
       {current&&!ready&&<p className="mt-3 text-sm text-slate-600">{channel==="whatsapp"?"Connect WhatsApp Business and approve your English schedule templates to unlock direct and automatic sending.":"Connect your email provider to unlock direct and automatic sending."} You can preview and copy messages now.</p>}
-      {ready&&isGmail&&<p className="mt-2 text-xs text-slate-500">Gmail credentials are configured. A confirmed test email is needed to verify authorization and delivery.</p>}
+      {ready&&isGmail&&gmailTest&&<div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="font-bold text-[#1F4E79]">Test Gmail connection</h2>
+            <p className="mt-1 break-words text-sm text-slate-600">Send only to <strong>{gmailTest.address}</strong>. No customer emails or cleanings will be created.</p>
+          </div>
+          <button className="rounded-xl bg-[#2E7BBE] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+            disabled={busy||!(gmailTest.status==="not_sent"||gmailTest.retryAllowed)}
+            onClick={()=>{
+              const retry=gmailTest.status==="failed";
+              if(confirm(retry?`Confirm you checked Gmail Sent mail and the previous test was not accepted. Retry only to ${gmailTest.address}?`:`Send one internal test email only to ${gmailTest.address}?`)){
+                void perform({action:"test-email",recipientAddress:gmailTest.address,confirmed:true,retryFailed:retry});
+              }
+            }}><Send className="mr-1 inline h-4 w-4"/>{gmailTest.status==="failed"?"Retry test email":"Send test email"}</button>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">One accepted or unresolved test per Toronto day ({gmailTest.date}). Automatic sending is unchanged.</p>
+        {gmailTest.status==="accepted"&&<p role="status" className="mt-2 text-sm font-semibold text-emerald-800">Accepted by Gmail. Check your Inbox or Sent mail to confirm receipt.</p>}
+        {["sending","uncertain"].includes(gmailTest.status)&&<p className="mt-2 text-sm text-amber-800">A test is pending or its result is uncertain. Check Gmail; another test today is blocked to avoid duplicates.</p>}
+        {gmailTest.error&&<p role="alert" className="mt-2 text-sm text-red-800">{gmailTest.error}</p>}
+        {gmailTest.status==="failed"&&!gmailTest.retryAllowed&&<p className="mt-2 text-xs text-slate-600">Wait one minute after the failed attempt, then Refresh to retry.</p>}
+      </div>}
+      {current&&channel==="whatsapp"&&!ready&&<div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+        <h2 className="font-bold text-slate-800">WhatsApp configuration check</h2>
+        <p className="mt-1 text-sm text-slate-600">Check the missing or invalid settings in the active Production deployment. No tokens or credential values are shown.</p>
+        <ul className="mt-3 space-y-2 text-xs sm:text-sm">
+          {Object.entries(current.config.whatsappConfigChecks).map(([name,valid])=><li key={name} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className="break-all font-mono text-slate-700">{name}</span>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${valid?"bg-green-100 text-green-800":"bg-amber-200 text-amber-900"}`}>{valid?"Configured":"Missing or invalid"}</span>
+          </li>)}
+        </ul>
+        <p className="mt-3 text-xs text-slate-500">This checks configuration format only. A real test message is required to verify Meta authorization and receipt.</p>
+      </div>}
       {ready&&channel==="whatsapp"&&<p className="mt-2 text-xs text-slate-500">English templates configured for {current?.config.whatsappApprovedCounts.join(", ")} cleaning(s) per message.</p>}
       <button className={button+" mt-3"} disabled={busy||(!automatic&&!autoAllowed)} onClick={()=>{if(automatic||confirm("Enable daily automatic sending for all recipients who have given permission?"))void perform({action:"automatic",channel,enabled:!automatic});}}>{automatic?"Turn automatic sending off":"Turn automatic sending on"}</button>
       {ready&&!autoAllowed&&<p className="mt-2 text-xs text-amber-700">Automatic sending also requires explicit server authorization.</p>}

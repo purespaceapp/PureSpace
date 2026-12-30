@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOfficeSession } from "@/lib/auth/authorization";
 import { supabaseAdmin as db } from "@/lib/supabaseAdmin";
-import { communicationOverview, sendCommunication, communicationConfig } from "@/lib/communications";
+import { communicationOverview, sendCommunication, communicationConfig, sendGmailTest } from "@/lib/communications";
 import { isDate, positiveId, torontoDate, phoneNumber } from "@/lib/communication-format";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +10,14 @@ export async function POST(request: Request) {
   try {
     if (!await requireOfficeSession()) return fail("Unauthorized",401);
     const body = await request.json();
+    if (body.action==="test-email") {
+      const origin=request.headers.get("origin");
+      if (request.headers.get("sec-fetch-site")==="cross-site" || (origin && origin!==new URL(request.url).origin) ||
+          !request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return fail("Forbidden test request.",403);
+      if (body.confirmed!==true || typeof body.recipientAddress!=="string") return fail("Confirm the configured business Gmail first.");
+      const result=await sendGmailTest(body.recipientAddress,true,body.retryFailed===true);
+      return NextResponse.json({success:true,data:result});
+    }
     const date = body.date ?? torontoDate(new Date(),1);
     if (!isDate(date)) return fail("Invalid date.");
     if (body.action==="overview") return NextResponse.json({success:true,data:await communicationOverview(date)});
